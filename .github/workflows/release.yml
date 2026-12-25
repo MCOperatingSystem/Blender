@@ -1,6 +1,6 @@
 # Every day: when blender.org has a new Blender, package the official Linux build as .deb, .rpm
 # and Arch packages, install each one on Debian, Fedora and Arch, and publish them as a release
-# (tag v<Blender version>). The MCOS Store lists Blender from these releases.
+# (tag v<Blender version>-<number in REVISION>; raise that number to release the same Blender again). The MCOS Store lists Blender from these releases.
 name: Release
 
 on:
@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
       build: ${{ steps.v.outputs.build }}
       arches: ${{ steps.v.outputs.arches }}
     steps:
@@ -34,6 +35,8 @@ jobs:
           version=$(scripts/latest.sh)
           echo "Newest Blender: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag=v$version-$(cat REVISION)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           series=$(cut -d. -f1-2 <<<"$version")
           arches='["x64"]'
           if curl -fsIL --retry 3 "https://download.blender.org/release/Blender$series/blender-$version-linux-arm64.tar.xz" >/dev/null; then
@@ -42,8 +45,8 @@ jobs:
           echo "arches=$arches" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = pull_request ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"  # (test the packaging, release nothing)
-          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "v$version is out already."
+          elif gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag is out already."
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
@@ -52,7 +55,8 @@ jobs:
   package:
     needs: check
     if: needs.check.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    # (each on its own kind of computer: the touch support is compiled)
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       matrix:
         arch: ${{ fromJSON(needs.check.outputs.arches) }}
@@ -66,6 +70,8 @@ jobs:
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: What the touch support is built with
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc pkg-config libwayland-dev libwayland-bin wayland-protocols libx11-dev libxi-dev
       - name: Package
         run: scripts/build.sh "${{ needs.check.outputs.version }}" "${{ matrix.arch }}" out
       - uses: actions/upload-artifact@v4
@@ -102,9 +108,28 @@ jobs:
           blender --background --factory-startup --version
           blender --background --factory-startup --python-expr "import bpy; print('bpy', bpy.app.version_string)"
           test -f /usr/share/applications/blender.desktop
+          LD_PRELOAD=/usr/lib/blender-touch/blender-touch.so /bin/true 2>&1 | tee touch.log
+          test ! -s touch.log  # (it loads on this system)
+
+  touch:
+    needs: [check, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-x64
+          path: out
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./out/*.deb kwin-wayland xwayland dbus gcc libwayland-dev libwayland-bin plasma-wayland-protocols libgl1-mesa-dri libegl1
+      - name: Fingers move the view
+        timeout-minutes: 12
+        run: touch/test/run.sh
 
   release:
-    needs: [check, package, test]
+    needs: [check, package, test, touch]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -118,10 +143,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=${{ needs.check.outputs.version }}
+          tag=${{ needs.check.outputs.tag }}
           cat > notes.md <<NOTES
           Blender $v: the official Linux build from [blender.org](https://www.blender.org/download/), unchanged, as packages for Debian/Ubuntu (.deb), Fedora (.rpm) and Arch (.pkg.tar.zst).
+
+          On a touchscreen, one finger turns the 3D view (and scrolls panels), two fingers move it and pinch to zoom. Hold, then drag, for sliders, gizmos and box select; hold and let go for a right click.
 
           The package is called \`blender-official\` and takes the place of the system's own \`blender\` package. Blender is free software under the GNU GPL; its source code is at https://projects.blender.org/blender/blender (tag v$v).
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "v$v" out/* --repo "$GITHUB_REPOSITORY" --title "Blender $v" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --latest --title "Blender $v" --notes-file notes.md --target "$GITHUB_SHA"

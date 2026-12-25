@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Turns Blender's official Linux build into .deb, .rpm and Arch packages, unchanged.
-#   scripts/build.sh VERSION ARCH OUT   (ARCH: x64 or arm64; needs nfpm)
+# Turns Blender's official Linux build into .deb, .rpm and Arch packages, unchanged, with touchscreen
+# support next to it (see touch/).
+#   scripts/build.sh VERSION ARCH OUT   (ARCH: x64 or arm64, on such a computer; needs nfpm and what
+#                                        touch/build.sh needs)
 # The build is downloaded from download.blender.org and checked against Blender's own sha256 list.
 set -euo pipefail
 version=$1 arch=$2 out=$3
-release=${PKGREL:-1}
+here=$(cd "$(dirname "$0")/.." && pwd)
+release=${PKGREL:-$(cat "$here/REVISION")}
 series=$(cut -d. -f1-2 <<<"$version")
 base=https://download.blender.org/release/Blender$series
 name=blender-$version-linux-$arch
@@ -30,6 +33,8 @@ case $arch in
     arm64) nfpm_arch=arm64 ;;
     *) echo "unknown arch $arch" >&2; exit 2 ;;
 esac
+
+"$here/touch/build.sh" "$work/blender-touch.so"
 
 # Blender's own menu entry and icons, as they come in the build
 extra=""
@@ -58,7 +63,7 @@ priority: optional
 maintainer: MC OS <noreply@github.com>
 description: |
   Blender, the free 3D creation suite: modelling, sculpting, animation, rendering.
-  The official build from blender.org, unchanged, packaged for this system.
+  The official build from blender.org, unchanged, packaged for this system, with touchscreen support.
 vendor: Blender Foundation (packaged by MC OS)
 homepage: https://www.blender.org
 license: GPL-3.0-or-later
@@ -83,9 +88,14 @@ contents:
   - src: $root
     dst: /opt/blender
     type: tree
-  - src: /opt/blender/blender
+  - src: $here/touch/blender.sh
     dst: /usr/bin/blender
-    type: symlink$extra
+    file_info:
+      mode: 0755
+  - src: $work/blender-touch.so
+    dst: /usr/lib/blender-touch/blender-touch.so
+    file_info:
+      mode: 0755$extra
 YAML
 
 for packager in deb rpm archlinux; do
