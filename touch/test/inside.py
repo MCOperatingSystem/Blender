@@ -8,7 +8,12 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 bpy.context.preferences.view.show_splash = False
 
 
+reports = 0
+
+
 def report():
+    global reports
+    reports += 1
     window = bpy.context.window_manager.windows[0]
     view = next(a for a in window.screen.areas if a.type == "VIEW_3D")
     panels = next(a for a in window.screen.areas if a.type == "PROPERTIES")
@@ -18,6 +23,7 @@ def report():
     origin = location_3d_to_region_2d(region, r3d, (0, 0, 0))
     x_axis = location_3d_to_region_2d(region, r3d, (1, 0, 0))
     state = {
+        "reports": reports,
         "height": window.height,
         "origin": list(origin) if origin else None,
         "x_axis": list(x_axis) if x_axis else None,
