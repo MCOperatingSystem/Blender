@@ -51,7 +51,8 @@ export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
 export MCOS_VERSION=$version MCOS_VERSION_CODE=$code MCOS_KEYSTORE=$key
 export MCOS_KEY_ALIAS=${ANDROID_KEY_ALIAS:-server-link} MCOS_KEY_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:-server-link-public}
 echo "::group::Denoiser"
-eval "export $(build_files/android/build_oidn.sh | grep ^BLENDER_ANDROID_OIDN_ROOT=)"
+oidn=$(bash build_files/android/build_oidn.sh | sed -n 's/^BLENDER_ANDROID_OIDN_ROOT=//p')
+[ -f "$oidn/lib/libOpenImageDenoise_core.a" ] || { echo "the denoiser wasn't built"; exit 1; }
 echo "::endgroup::"
 
 # The port has two ways to build in it. This is the current one (SDL and Gradle, release/android);
@@ -60,7 +61,7 @@ set +u; source build_files/android/env.sh; set -u  # (host compilers and librari
 build=$work/build
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/build_files/cmake/platform/platform_android_toolchain.cmake" \
-  -DANDROID_NDK_ROOT="$ndk" -DANDROID_OIDN_ROOT="$BLENDER_ANDROID_OIDN_ROOT" \
+  -DANDROID_NDK_ROOT="$ndk" -DANDROID_OIDN_ROOT="$oidn" \
   -DHOST_C_COMPILER="$ANDROID_HOST_CC" -DHOST_CXX_COMPILER="$ANDROID_HOST_CXX"
 ninja -C "$build" gradle_assemble
 
