@@ -43,29 +43,31 @@ if [ ! -d "$ndk" ]; then
   rm "$work/ndk.zip"
 fi
 manager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
-(yes || true) | "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.1" "platform-tools" >/dev/null
-headers=$work/blender_build_android/lib/vulkan_headers
-if [ ! -d "$headers" ]; then
-  vulkan=$(sed -nE 's/^set\(VULKAN_VERSION ([0-9.]+)\)/\1/p' build_files/build_environment/cmake/versions.cmake)
-  mkdir -p "$headers"
-  curl -fsSL --retry 4 "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$vulkan.tar.gz" |
-    tar xz -C "$headers" --strip-components=1
-fi
+(yes || true) | "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
 echo "::endgroup::"
 
 unset ANDROID_HOME ANDROID_NDK_ROOT ANDROID_NDK_HOME ANDROID_NDK
 export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
-export BLENDER_ANDROID_VERSION_NAME=$version BLENDER_ANDROID_VERSION_CODE=$code
-export BLENDER_ANDROID_KEYSTORE=$key BLENDER_ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-server-link}
-export BLENDER_ANDROID_KEYSTORE_PASS=KEY_PASSWORD KEY_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:-server-link-public}
+export MCOS_VERSION=$version MCOS_VERSION_CODE=$code MCOS_KEYSTORE=$key
+export MCOS_KEY_ALIAS=${ANDROID_KEY_ALIAS:-server-link} MCOS_KEY_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:-server-link-public}
 echo "::group::Denoiser"
 eval "export $(build_files/android/build_oidn.sh | grep ^BLENDER_ANDROID_OIDN_ROOT=)"
 echo "::endgroup::"
-build_files/android/build_apk.sh full
+
+# The port has two ways to build in it. This is the current one (SDL and Gradle, release/android);
+# build_files/android/build_apk.sh packages an older app that this source no longer works with.
+set +u; source build_files/android/env.sh; set -u  # (host compilers and libraries)
+build=$work/build
+cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/build_files/cmake/platform/platform_android_toolchain.cmake" \
+  -DANDROID_NDK_ROOT="$ndk" -DANDROID_OIDN_ROOT="$BLENDER_ANDROID_OIDN_ROOT" \
+  -DHOST_C_COMPILER="$ANDROID_HOST_CC" -DHOST_CXX_COMPILER="$ANDROID_HOST_CXX"
+ninja -C "$build" gradle_assemble
 
 mkdir -p "$here/../out"
 apk=$here/../out/blender-android-$version.apk
-cp "$work/blender_build_android/android_apk_stage_full/blender-full.apk" "$apk"
-"$sdk/build-tools/35.0.1/apksigner" verify --print-certs "$apk"
-"$sdk/build-tools/35.0.1/aapt2" dump badging "$apk" | head -3
+cp "$build/gradle/app/build/outputs/apk/release/app-release.apk" "$apk"
+tools=$sdk/build-tools/36.0.0
+"$tools/apksigner" verify --print-certs "$apk"
+"$tools/aapt2" dump badging "$apk" | grep -E "^package|dkVersion|debuggable|launchable" || true
 ls -l "$apk"

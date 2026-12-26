@@ -1,292 +1,295 @@
-diff --git a/build_files/android/apk/app/src/main/AndroidManifest.xml b/build_files/android/apk/app/src/main/AndroidManifest.xml
-index cb60da83..18f999fe 100644
---- a/build_files/android/apk/app/src/main/AndroidManifest.xml
-+++ b/build_files/android/apk/app/src/main/AndroidManifest.xml
-@@ -2,7 +2,7 @@
- <!-- SPDX-FileCopyrightText: 2026 Blender Authors
-      SPDX-License-Identifier: GPL-2.0-or-later -->
- <manifest xmlns:android="http://schemas.android.com/apk/res/android"
--    package="org.blender.blender">
-+    package="org.mcos.blender">
+diff --git a/build_files/cmake/platform/platform_android_stage.cmake b/build_files/cmake/platform/platform_android_stage.cmake
+index e550fbb6..7cd6771f 100644
+--- a/build_files/cmake/platform/platform_android_stage.cmake
++++ b/build_files/cmake/platform/platform_android_stage.cmake
+@@ -161,6 +161,11 @@ endif()
  
-     <!-- Vulkan is used at runtime; not required so it installs on emulators too. -->
-     <uses-feature android:name="android.hardware.vulkan.version"
-@@ -26,20 +26,12 @@
-         android:largeHeap="true"
-         android:theme="@style/Theme.Blender">
+ # Copy the portable target version directory tree for it to be extracted by BlenderActivity on app startup.
+ file(COPY "${INSTALL_TARGET_DIR}" DESTINATION "${assets_dir}/extract/" ${copy_excludes})
++# Their names, for BlenderRuntime.java.
++file(GLOB_RECURSE runtime_files LIST_DIRECTORIES false
++  RELATIVE "${assets_dir}/extract" "${assets_dir}/extract/*")
++list(JOIN runtime_files "\n" runtime_files)
++file(WRITE "${assets_dir}/extract_files.txt" "${runtime_files}\n")
+ message(STATUS "Gradle staging: Runtime files staged")
  
--        <!-- BlenderActivity extends NativeActivity; loads libblender.so and
--             bridges soft-keyboard IME text to native. Landscape only.
--
--             singleTask is required, not cosmetic: a second NativeActivity instance
--             would start a second android_main and a second Blender in this process.
--             With it, a .blend tapped while Blender runs arrives at onNewIntent. -->
+ 
+diff --git a/build_files/cmake/platform/platform_android_toolchain.cmake b/build_files/cmake/platform/platform_android_toolchain.cmake
+index 24cf3a7b..6f9012ef 100644
+--- a/build_files/cmake/platform/platform_android_toolchain.cmake
++++ b/build_files/cmake/platform/platform_android_toolchain.cmake
+@@ -75,7 +75,8 @@ message(STATUS "Using Android ABI: ${ANDROID_ABI}")
+ # - Used to be 28 (min Android 9.0), bumped to 29 to support timespec_get for BLI's uuid.cc.
+ #   It should be possible to lower it back down by adding an ifdef switch in uuid.cc
+ 
+-set(ANDROID_PLATFORM android-29)
++# - MCOS: 31 (Android 12), what the port is tested from. BlenderActivity uses API 30.
++set(ANDROID_PLATFORM android-31)
+ 
+ # ----------------------------------------------------------------------------
+ # Android STL type (static/shared)
+diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
+index 77591e2a..56be007a 100644
+--- a/release/android/app/build.gradle
++++ b/release/android/app/build.gradle
+@@ -15,12 +15,10 @@ android {
+     compileSdkVersion = 36
+ 
+     defaultConfig {
+-        applicationId = 'org.blender.blender'
++        applicationId = 'org.mcos.blender'
+ 
+-        // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
+-        // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
+-        versionCode = project.property('blenderVersionCode').toInteger()
+-        versionName = project.property('blenderVersionName').toString()
++        versionCode = System.getenv('MCOS_VERSION_CODE').toInteger()
++        versionName = System.getenv('MCOS_VERSION')
+ 
+         // minSdk corresponds to the CMake ANDROID_PLATOFRM, defined in platform_android_toolchain.cmake
+         // targetSdk sets the application runtime behavior, set to the latest Android version we have
+@@ -48,11 +46,18 @@ android {
+         ignoreAssetsPattern = ''
+     }
+ 
++    signingConfigs {
++        mcos {
++            storeFile = file(System.getenv('MCOS_KEYSTORE'))
++            storePassword = System.getenv('MCOS_KEY_PASSWORD')
++            keyAlias = System.getenv('MCOS_KEY_ALIAS')
++            keyPassword = System.getenv('MCOS_KEY_PASSWORD')
++        }
++    }
++
+     buildTypes {
+         release {
+-            // For development: Keep release build debuggable, allowing for package file access (among others).
+-            signingConfig = signingConfigs.debug
+-            debuggable = true
++            signingConfig = signingConfigs.mcos
+         }
+     }
+ }
+diff --git a/release/android/app/src/main/AndroidManifest.xml b/release/android/app/src/main/AndroidManifest.xml
+index 6ff150a0..9ff4bb71 100644
+--- a/release/android/app/src/main/AndroidManifest.xml
++++ b/release/android/app/src/main/AndroidManifest.xml
+@@ -35,13 +35,11 @@
+                  android:enableOnBackInvokedCallback="false"
+                  android:hardwareAccelerated="true">
+ 
+-        <activity android:name="org.blender.blender.BlenderActivity"
 +        <!-- Unpacks Blender's files and asks what is needed, then passes on. -->
-         <activity
--            android:name="org.blender.blender.BlenderActivity"
-+            android:name="org.blender.blender.StartActivity"
-             android:label="Blender"
--            android:launchMode="singleTask"
--            android:screenOrientation="sensorLandscape"
--            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|density|navigation|uiMode"
-+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode"
-             android:exported="true">
--            <meta-data android:name="android.app.lib_name" android:value="blender" />
++        <activity android:name="org.blender.blender.StartActivity"
+                   android:label="@string/app_name"
+-                  android:alwaysRetainTaskState="true"
+-                  android:launchMode="singleInstance"
+-                  android:screenOrientation="userLandscape"
+-                  android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+-                  android:preferMinimalPostProcessing="true"
++                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
++                  android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+                   android:exported="true"
+         >
              <intent-filter>
-                 <action android:name="android.intent.action.MAIN" />
-                 <category android:name="android.intent.category.LAUNCHER" />
-@@ -87,5 +79,21 @@
-                     android:mimeType="*/*" android:pathPrefix="/external_primary/downloads" />
+@@ -74,6 +72,17 @@
+                 <data android:pathPattern=".*\\..*\\..*\\.blend"/>
              </intent-filter>
          </activity>
 +
-+        <!-- BlenderActivity extends NativeActivity; loads libblender.so and
-+             bridges soft-keyboard IME text to native. Landscape only.
-+
-+             singleTask is required, not cosmetic: a second NativeActivity instance
-+             would start a second android_main and a second Blender in this process.
-+             With it, a .blend tapped while Blender runs arrives at onNewIntent. -->
-+        <activity
-+            android:name="org.blender.blender.BlenderActivity"
-+            android:label="Blender"
-+            android:launchMode="singleTask"
-+            android:screenOrientation="sensorLandscape"
-+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|density|navigation|uiMode"
-+            android:exported="false">
-+            <meta-data android:name="android.app.lib_name" android:value="blender" />
++        <activity android:name="org.blender.blender.BlenderActivity"
++                  android:label="@string/app_name"
++                  android:alwaysRetainTaskState="true"
++                  android:launchMode="singleInstance"
++                  android:screenOrientation="userLandscape"
++                  android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
++                  android:preferMinimalPostProcessing="true"
++                  android:exported="false"
++        >
 +        </activity>
      </application>
+ 
  </manifest>
-diff --git a/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java b/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 7f248e00..1d185ca1 100644
---- a/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java
-+++ b/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -8,7 +8,6 @@ import android.app.NativeActivity;
+diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
+index 44dbbfa5..a5891f30 100644
+--- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
++++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
+@@ -2,14 +2,12 @@ package org.blender.blender;
+ 
+ import android.app.ActivityManager;
  import android.content.Context;
- import android.content.Intent;
- import android.content.pm.ActivityInfo;
 -import android.content.res.AssetManager;
+ import android.content.Intent;
  import android.database.Cursor;
  import android.net.Uri;
- import android.os.Build;
-@@ -22,7 +21,6 @@ import android.os.Environment;
  import android.provider.DocumentsContract;
- import android.provider.MediaStore;
- import android.provider.OpenableColumns;
+ import android.os.Bundle;
+ import android.os.Environment;
 -import android.provider.Settings;
- import android.text.InputType;
- import android.view.KeyEvent;
+ import android.system.Os;
+ import android.util.Log;
  import android.view.View;
-@@ -31,18 +29,14 @@ import android.view.inputmethod.BaseInputConnection;
- import android.view.inputmethod.EditorInfo;
- import android.view.inputmethod.InputConnection;
- import android.view.inputmethod.InputMethodManager;
--import android.widget.Toast;
- 
- import java.io.File;
- import java.io.FileOutputStream;
- import java.io.InputStream;
- import java.io.OutputStream;
--import java.util.zip.ZipEntry;
--import java.util.zip.ZipInputStream;
- 
+@@ -31,13 +29,14 @@ import org.libsdl.app.SDLSurface;
  /**
-- * NativeActivity subclass for Blender. Extracts the bundled runtime
-- * (Python + scripts + datafiles) on first launch, then loads libblender.so
-+ * NativeActivity subclass for Blender, started by StartActivity. Loads libblender.so
-  * and bridges soft-keyboard IME text to native. Landscape only.
+  * Main Blender Activity, extending SDLActivity.
+  *
+- * Takes care of extracting the Blender portable version runtime directory from the APK assets,
+- * in addition to some SDL specific overrides to load the main Blender shared library and an
++ * Opened by StartActivity, which unpacks the runtime directory. Takes care of some SDL specific overrides to load the main Blender shared library and an
+  * argument helper.
   */
- public class BlenderActivity extends NativeActivity {
-@@ -56,7 +50,6 @@ public class BlenderActivity extends NativeActivity {
+ public class BlenderActivity extends SDLActivity {
+     private static final String LOG_TAG = "blender";
  
-   /* Must match GHOST_SystemPathsAndroid: <filesDir>/blender/<version>. */
-   private static final String VERSION = "5.3";
--  private static final String RUNTIME_ZIP = "blender_runtime.zip";
-   private static final String PYTHON_VERSION = "3.13";
-   private static final String PYTHON_FULL_VERSION = "3.13.13";
-   private static final String PYTHON_BIN_LIB = "libpython3_13_bin.so";
-@@ -73,47 +66,45 @@ public class BlenderActivity extends NativeActivity {
++    static boolean running = false;
++
+     @Override
+     protected String[] getLibraries() {
+         /* Add libblender.so (main Blender executable). */
+@@ -49,22 +48,17 @@ public class BlenderActivity extends SDLActivity {
  
-   @Override
-   protected void onCreate(Bundle state) {
--    /* Runtime files must exist before native Blender init reads them. */
--    extractRuntimeIfNeeded();
-+    System.setProperty("blender.running", "1");
-+    /* Runtime files must exist before native Blender init reads them. StartActivity has done
-+     * this already, with a progress bar. */
-+    try {
-+      BlenderRuntime.install(this, null);
-+    }
-+    catch (java.io.IOException ex) {
-+      throw new RuntimeException("Failed to extract Blender runtime", ex);
-+    }
-     setUpPythonInterpreter();
-     /* Before super.onCreate: that is what starts the native activity, and the
-      * log is opened as the first thing it does. */
-     chooseLogPath();
-     publishHardwareNames();
-+    publishStartEnvironment();
-     /* Also before super.onCreate: the native side reads it while building argv. */
-     publishLaunchFile(getIntent());
-     super.onCreate(state);
--    announceLogPath();
-     /* Sensor variant, so the tablet can be picked up from either side. Plain
-      * LANDSCAPE names one direction, which leaves the app upside down after a
-      * 180 degree turn. Portrait stays excluded either way. */
-     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-     enterImmersive();
--    requestAllFilesAccess();
+     @Override
+     protected String[] getArguments() {
+-        /* Utility hook to pass command-line start-up arguments via ADB.
+-         *
+-         * Usage example:
+-         *   adb shell am start -n org.blender.blender/.BlenderActivity --es args '"--debug-gpu --log ghost.*,gpu.* --log-level debug"'
+-         *
+-         * TODO: Disable for non-debug builds, as otherwise this could lead to injection (any other app can launch
+-         *       the Blender activity with a --python-expr)
+-         */
+-
+-        /* NOTE: naively whitespace-split, quoting (as in --python-expr "something space something") is not supported. */
++        /* From a file only this app can write (StartActivity's safe mode, tests): an intent extra would let
++         * any app on the phone run Python in here. Split at whitespace, no quoting. */
+         List<String> arguments = new ArrayList<>();
+-        Intent intent = getIntent();
+-
+-        String extraArguments = intent.getStringExtra("args");
+-        if (extraArguments != null && !extraArguments.trim().isEmpty()) {
+-            Collections.addAll(arguments, extraArguments.trim().split("\\s+"));
++        try {
++            String extra = new String(Files.readAllBytes(StartActivity.argsFile(this).toPath()), StandardCharsets.UTF_8);
++            if (!extra.trim().isEmpty()) {
++                Collections.addAll(arguments, extra.trim().split("\\s+"));
++            }
++        }
++        catch (IOException e) {
++            /* There usually is none. */
+         }
  
-     inputView = new InputView(this);
-     addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
-   }
- 
--  /* Scoped storage confines the app to its sandbox, but Blender opens and saves
--   * .blend files and their assets anywhere by path. Send the user to the "All
--   * files access" screen once; it is a no-op after they grant it. */
--  private void requestAllFilesAccess() {
--    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
--      return;
--    }
-+  private void publishStartEnvironment() {
-     try {
--      Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
--                                 Uri.parse("package:" + getPackageName()));
--      startActivity(intent);
-+      Os.setenv("BLENDER_ANDROID_STARTING_FILE",
-+                StartActivity.startingFile(this).getAbsolutePath(), true);
-+      /* Buttons about 3 mm high on a phone. Screens of 400 dpi and less, tablets among
-+       * them, keep the 160 the port was made for. */
-+      int dpi = Math.round(getResources().getDisplayMetrics().densityDpi * 0.4f);
-+      Os.setenv("BLENDER_ANDROID_UI_DPI", Integer.toString(Math.max(160, Math.min(240, dpi))), true);
+         if (startupBlendFile != null) {
+@@ -207,23 +201,6 @@ public class BlenderActivity extends SDLActivity {
+         return destination.getAbsolutePath();
      }
-     catch (Exception ex) {
--      /* Some devices lack the per-app screen; fall back to the global list. */
--      try {
--        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
--      }
--      catch (Exception ignored) {
--      }
-+      Log.w(TAG, "start environment unavailable", ex);
-     }
-   }
  
-@@ -461,38 +452,6 @@ public class BlenderActivity extends NativeActivity {
+-    private static void extractAssetDir(AssetManager assets, String path, File targetDir) throws IOException {
+-        String[] names = assets.list(path);
+-        if (names == null || names.length == 0) {
+-            try (InputStream in = assets.open(path)) {
+-                Files.copy(in, new File(targetDir, path).toPath(), StandardCopyOption.REPLACE_EXISTING);
+-            }
+-            return;
+-        }
+-        File dir = new File(targetDir, path);
+-        if (!dir.mkdirs() && !dir.isDirectory()) {
+-            throw new IOException("Failed to create " + dir);
+-        }
+-        for (String name : names) {
+-            extractAssetDir(assets, path + "/" + name, targetDir);
+-        }
+-    }
+-
+     private static void deleteRecursive(File file) throws IOException {
+         File[] children = file.listFiles();
+         if (children != null) {
+@@ -236,39 +213,6 @@ public class BlenderActivity extends SDLActivity {
+         }
      }
-   }
  
--  private static String readText(File f) {
--    InputStream in = null;
--    try {
--      in = new java.io.FileInputStream(f);
--      byte[] buffer = new byte[64];
--      int n = in.read(buffer);
--      return n > 0 ? new String(buffer, 0, n, "UTF-8").trim() : "";
+-    /* Ensure the extracted portable version directory is up-to-date and re-extract it if needed. */
+-    private File extractIfNeeded() throws Exception {
+-        String extractDirName = "extract";
+-        String stampFileName = ".extract_stamp";
+-
+-        File extractDir = new File(getFilesDir(), extractDirName);
+-        File stampFile = new File(getFilesDir(), stampFileName);
+-
+-        /* Stamp token: `lastUpdateTime` changes when the app has been updated or re-installed, clean
+-         * and re-extract in this case. */
+-        String stampToken = Long.toString(
+-            getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime);
+-
+-        if (extractDir.isDirectory()
+-            && stampFile.isFile()
+-            && stampToken.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8))) {
+-            return extractDir;
+-        }
+-
+-        Log.i(LOG_TAG, "Portable version directory missing or outdated, clearing and extracting...");
+-
+-        /* Fully clean rather than overwrite to ensure files dropped since the previous version do not
+-         * linger in the extracted tree. */
+-        deleteRecursive(extractDir);
+-        extractAssetDir(getAssets(), extractDirName, getFilesDir());
+-
+-        /* Written last to ensure an interrupted extraction leaves no stamp and re-runs on the next launch. */
+-        Files.write(stampFile.toPath(), stampToken.getBytes(StandardCharsets.UTF_8));
+-
+-        Log.i(LOG_TAG, "Portable version directory extracted to " + extractDir);
+-        return extractDir;
 -    }
--    catch (Exception ex) {
--      return "";
--    }
--    finally {
--      if (in != null) {
+-
+     private void hideNavigationBar() {
+         /* Use the same system UI flags as SDL, but keep the status bar visible. */
+         View decorView = getWindow().getDecorView();
+@@ -301,7 +245,15 @@ public class BlenderActivity extends SDLActivity {
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         try {
+-            File extractDir = extractIfNeeded();
++            running = true;
++            /* StartActivity has unpacked the files already, unless Android itself brought this screen back. */
++            BlenderRuntime.install(this, null);
++            File extractDir = BlenderRuntime.dir(this);
++
++            /* There until bl_android_started.py removes it: StartActivity offers help when it stays. */
++            File starting = StartActivity.startingFile(this);
++            starting.createNewFile();
++            Os.setenv("BLENDER_ANDROID_STARTING_FILE", starting.getAbsolutePath(), true);
+ 
+             /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
+              * exposed by the NDK. Also allows defining its paths in less places. Temporary, shall be
+@@ -334,19 +286,11 @@ public class BlenderActivity extends SDLActivity {
+         }
+ 
+         super.onCreate(savedInstanceState);
+-        requestAllFilesAccessIfNeeded();
+     }
+ 
+-    private void requestAllFilesAccessIfNeeded() {
+-        if (Environment.isExternalStorageManager()) {
+-            return;
+-        }
 -        try {
--          in.close();
+-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+-                                     Uri.parse("package:" + getPackageName())));
 -        }
--        catch (Exception ignored) {
+-        catch (Exception e) {
+-            Log.w(LOG_TAG, "Failed to open the all-files access settings", e);
 -        }
--      }
--    }
--  }
--
--  private static void deleteTree(File f) {
--    File[] children = f.listFiles();
--    if (children != null) {
--      for (File child : children) {
--        deleteTree(child);
--      }
--    }
--    f.delete();
--  }
--
-   private static void writeText(File f, String text) {
-     OutputStream out = null;
-     try {
-@@ -541,6 +500,7 @@ public class BlenderActivity extends NativeActivity {
++    @Override
++    protected void onDestroy() {
++        running = false;
++        super.onDestroy();
      }
-     if (logPath != null) {
-       nativeSetLogPath(logPath);
-+      writeText(new File(getFilesDir(), "log-path"), logPath);
-       publishOutputDir(new File(logPath).getParentFile());
-     }
-   }
-@@ -558,62 +518,6 @@ public class BlenderActivity extends NativeActivity {
-     }
-   }
- 
--  private void announceLogPath() {
--    final String message = (logPath != null) ? "Log: " + logPath :
--                                               "No writable location for the log";
--    runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
--  }
--
--  private void extractRuntimeIfNeeded() {
--    File root = new File(getFilesDir(), "blender/" + VERSION);
--    File marker = new File(root, ".installed-" + VERSION);
--
--    /* Keyed on the install time rather than the version: the payload changes
--     * with every build during development, and a marker that only records the
--     * version leaves the previous runtime in place, so a reinstalled APK runs
--     * yesterday's scripts against today's binary. */
--    long stamp;
--    try {
--      stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
--    }
--    catch (Exception ex) {
--      stamp = 0;
--    }
--    String want = Long.toString(stamp);
--
--    if (marker.isFile() && want.equals(readText(marker))) {
--      return;
--    }
--    deleteTree(root);
--    root.mkdirs();
--    try (InputStream is = getAssets().open(RUNTIME_ZIP, AssetManager.ACCESS_STREAMING);
--         ZipInputStream zis = new ZipInputStream(is)) {
--      ZipEntry e;
--      byte[] buf = new byte[65536];
--      while ((e = zis.getNextEntry()) != null) {
--        File out = new File(root, e.getName());
--        if (e.isDirectory()) {
--          out.mkdirs();
--          continue;
--        }
--        File parent = out.getParentFile();
--        if (parent != null) {
--          parent.mkdirs();
--        }
--        try (OutputStream os = new FileOutputStream(out)) {
--          int n;
--          while ((n = zis.read(buf)) > 0) {
--            os.write(buf, 0, n);
--          }
--        }
--      }
--      writeText(marker, want);
--    }
--    catch (Exception ex) {
--      throw new RuntimeException("Failed to extract Blender runtime", ex);
--    }
--  }
--
-   /* Called from native (popupOnScreenKeyboard). */
-   public void showKeyboard() {
-     runOnUiThread(() -> {
-diff --git a/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderRuntime.java b/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderRuntime.java
+ }
+diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
 new file mode 100644
-index 00000000..e3dfcc19
+index 00000000..de500f0f
 --- /dev/null
-+++ b/build_files/android/apk/app/src/main/java/org/blender/blender/BlenderRuntime.java
-@@ -0,0 +1,143 @@
++++ b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
+@@ -0,0 +1,117 @@
 +/* SPDX-FileCopyrightText: 2026 MCOS
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -296,24 +299,27 @@ index 00000000..e3dfcc19
 +import android.content.Context;
 +import android.content.res.AssetManager;
 +
++import java.io.BufferedReader;
 +import java.io.File;
-+import java.io.FileOutputStream;
 +import java.io.IOException;
 +import java.io.InputStream;
-+import java.io.OutputStream;
++import java.io.InputStreamReader;
 +import java.nio.charset.StandardCharsets;
-+import java.util.zip.ZipEntry;
-+import java.util.zip.ZipInputStream;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
 +
 +/**
 + * The files Blender needs on disk (Python, scripts, datafiles), unpacked from the APK once after
 + * every install or update. Apart from BlenderActivity so that StartActivity can do it with a
-+ * progress bar, without loading libblender.so first.
++ * progress bar.
 + */
 +final class BlenderRuntime {
 +
-+  static final String VERSION = "5.3";
-+  private static final String ZIP = "blender_runtime.zip";
++  /** The names of all files, written by platform_android_stage.cmake: Android lists assets slowly. */
++  private static final String LIST = "extract_files.txt";
 +
 +  interface Progress {
 +    void at(int percent);
@@ -321,12 +327,12 @@ index 00000000..e3dfcc19
 +
 +  private BlenderRuntime() {}
 +
-+  private static File root(Context context) {
-+    return new File(context.getFilesDir(), "blender/" + VERSION);
++  static File dir(Context context) {
++    return new File(context.getFilesDir(), "extract");
 +  }
 +
-+  private static File marker(Context context) {
-+    return new File(root(context), ".installed-" + VERSION);
++  private static File stampFile(Context context) {
++    return new File(context.getFilesDir(), ".extract_stamp");
 +  }
 +
 +  /* The install time rather than the version: an APK installed over the same version must not
@@ -342,86 +348,57 @@ index 00000000..e3dfcc19
 +  }
 +
 +  static boolean isReady(Context context) {
-+    return stamp(context).equals(readText(marker(context)));
++    try {
++      return dir(context).isDirectory() &&
++             stamp(context).equals(new String(
++                 Files.readAllBytes(stampFile(context).toPath()), StandardCharsets.UTF_8));
++    }
++    catch (IOException ex) {
++      return false;
++    }
 +  }
 +
 +  static synchronized void install(Context context, Progress progress) throws IOException {
 +    if (isReady(context)) {
 +      return;
 +    }
-+    File root = root(context);
-+    deleteTree(root);
-+    if (!root.mkdirs() && !root.isDirectory()) {
-+      throw new IOException("cannot create " + root);
-+    }
-+    long total;
-+    try (android.content.res.AssetFileDescriptor fd = context.getAssets().openFd(ZIP)) {
-+      total = Math.max(1, fd.getLength());
-+    }
-+    final long[] read = {0};
-+    InputStream counted = new java.io.FilterInputStream(
-+        context.getAssets().open(ZIP, AssetManager.ACCESS_STREAMING))
++    stampFile(context).delete();
++    /* Everything goes first, so files the new version no longer has don't stay. */
++    deleteTree(dir(context));
++    AssetManager assets = context.getAssets();
++    List<String> names = new ArrayList<>();
++    try (BufferedReader in = new BufferedReader(
++             new InputStreamReader(assets.open(LIST), StandardCharsets.UTF_8)))
 +    {
-+      @Override
-+      public int read() throws IOException {
-+        int b = super.read();
-+        read[0] += b < 0 ? 0 : 1;
-+        return b;
++      for (String line; (line = in.readLine()) != null;) {
++        if (!line.isEmpty()) {
++          names.add(line);
++        }
 +      }
-+
-+      @Override
-+      public int read(byte[] buffer, int offset, int length) throws IOException {
-+        int n = super.read(buffer, offset, length);
-+        read[0] += Math.max(0, n);
-+        return n;
++    }
++    Set<File> made = new HashSet<>();
++    int shown = -1;
++    for (int i = 0; i < names.size(); i++) {
++      File out = new File(dir(context), names.get(i));
++      File parent = out.getParentFile();
++      if (made.add(parent) && !parent.mkdirs() && !parent.isDirectory()) {
++        throw new IOException("cannot create " + parent);
 +      }
-+    };
-+    String inside = root.getCanonicalPath() + File.separator;
-+    try (ZipInputStream zip = new ZipInputStream(counted)) {
-+      byte[] buffer = new byte[65536];
-+      int shown = -1;
-+      ZipEntry entry;
-+      while ((entry = zip.getNextEntry()) != null) {
-+        File out = new File(root, entry.getName());
-+        if (!(out.getCanonicalPath() + File.separator).startsWith(inside)) {
-+          throw new IOException("bad path " + entry.getName());
-+        }
-+        if (entry.isDirectory()) {
-+          out.mkdirs();
-+          continue;
-+        }
-+        out.getParentFile().mkdirs();
-+        try (OutputStream os = new FileOutputStream(out)) {
-+          int n;
-+          while ((n = zip.read(buffer)) > 0) {
-+            os.write(buffer, 0, n);
-+          }
-+        }
-+        int percent = (int)Math.min(100, read[0] * 100 / total);
-+        if (percent != shown && progress != null) {
-+          shown = percent;
-+          progress.at(percent);
-+        }
++      try (InputStream in = assets.open("extract/" + names.get(i))) {
++        Files.copy(in, out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
++      }
++      int percent = (i + 1) * 100 / names.size();
++      if (percent != shown && progress != null) {
++        shown = percent;
++        progress.at(percent);
 +      }
 +    }
 +    /* Last, so an unpacking that was cut off starts over. */
-+    try (OutputStream os = new FileOutputStream(marker(context))) {
-+      os.write(stamp(context).getBytes(StandardCharsets.UTF_8));
-+    }
-+  }
-+
-+  static String readText(File file) {
-+    try {
-+      return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
-+    }
-+    catch (IOException ex) {
-+      return "";
-+    }
++    Files.write(stampFile(context).toPath(), stamp(context).getBytes(StandardCharsets.UTF_8));
 +  }
 +
 +  private static void deleteTree(File file) {
-+    /* (the interpreter in it is a link: the link goes, not what it points to) */
-+    File[] children = java.nio.file.Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
++    File[] children = Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
 +    if (children != null) {
 +      for (File child : children) {
 +        deleteTree(child);
@@ -430,12 +407,12 @@ index 00000000..e3dfcc19
 +    file.delete();
 +  }
 +}
-diff --git a/build_files/android/apk/app/src/main/java/org/blender/blender/StartActivity.java b/build_files/android/apk/app/src/main/java/org/blender/blender/StartActivity.java
+diff --git a/release/android/app/src/main/java/org/blender/blender/StartActivity.java b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
 new file mode 100644
-index 00000000..f4481ced
+index 00000000..4eb55d2a
 --- /dev/null
-+++ b/build_files/android/apk/app/src/main/java/org/blender/blender/StartActivity.java
-@@ -0,0 +1,284 @@
++++ b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
+@@ -0,0 +1,290 @@
 +/* SPDX-FileCopyrightText: 2026 MCOS
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -492,9 +469,9 @@ index 00000000..f4481ced
 +    return new File(context.getFilesDir(), "starting");
 +  }
 +
-+  /** Arguments GHOST_AndroidMain.cc adds to Blender's command line. */
-+  private File argsFile() {
-+    return new File(getFilesDir(), "blender_args.txt");
++  /** Extra arguments for Blender's command line. */
++  static File argsFile(Context context) {
++    return new File(context.getFilesDir(), "blender_args.txt");
 +  }
 +
 +  private SharedPreferences prefs() {
@@ -505,6 +482,7 @@ index 00000000..f4481ced
 +  protected void onCreate(Bundle state) {
 +    super.onCreate(state);
 +    ScrollView scroll = new ScrollView(this);
++    scroll.setBackgroundColor(0xff181818);
 +    scroll.setFillViewport(true);
 +    page = new LinearLayout(this);
 +    page.setOrientation(LinearLayout.VERTICAL);
@@ -542,7 +520,7 @@ index 00000000..f4481ced
 +      unpack();
 +      return;
 +    }
-+    if (!failureSeen && !BlenderActivity_isRunning() && startingFile(this).exists()) {
++    if (!failureSeen && !BlenderActivity.running && startingFile(this).exists()) {
 +      failed();
 +      return;
 +    }
@@ -551,11 +529,6 @@ index 00000000..f4481ced
 +      return;
 +    }
 +    start();
-+  }
-+
-+  /* BlenderActivity's class loads libblender.so, so it can't be asked before it is wanted. */
-+  private static boolean BlenderActivity_isRunning() {
-+    return System.getProperty("blender.running") != null;
 +  }
 +
 +  private void unpack() {
@@ -630,17 +603,17 @@ index 00000000..f4481ced
 +  private void failed() {
 +    show("Blender closed while starting",
 +         "Safe mode goes around problems in some graphics chips. It is a little slower.");
-+    boolean safe = argsFile().exists();
++    boolean safe = argsFile(this).exists();
 +    button(safe ? "Try without safe mode" : "Start in safe mode", () -> {
 +      if (safe) {
-+        argsFile().delete();
++        argsFile(this).delete();
 +      }
 +      else {
-+        try (OutputStream os = new FileOutputStream(argsFile())) {
++        try (OutputStream os = new FileOutputStream(argsFile(this))) {
 +          os.write("--debug-gpu-force-workarounds".getBytes(StandardCharsets.UTF_8));
 +        }
 +        catch (IOException ex) {
-+          Log.w(TAG, "cannot write " + argsFile(), ex);
++          Log.w(TAG, "cannot write " + argsFile(this), ex);
 +        }
 +      }
 +      failureSeen = true;
@@ -651,8 +624,7 @@ index 00000000..f4481ced
 +      next();
 +    });
 +    button("Send the error to someone", () -> {
-+      String log = BlenderRuntime.readText(
-+          new File(BlenderRuntime.readText(new File(getFilesDir(), "log-path"))));
++      String log = lastLog();
 +      Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
 +      send.putExtra(Intent.EXTRA_SUBJECT, "Blender for Android");
 +      send.putExtra(Intent.EXTRA_TEXT,
@@ -664,15 +636,26 @@ index 00000000..f4481ced
 +    });
 +  }
 +
++  /** What this app wrote to Android's log, the start that failed included. */
++  private static String lastLog() {
++    try {
++      Process logcat = new ProcessBuilder("logcat", "-d", "-t", "1500").redirectErrorStream(true).start();
++      logcat.getOutputStream().close();
++      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
++      byte[] buffer = new byte[8192];
++      int n;
++      while ((n = logcat.getInputStream().read(buffer)) > 0) {
++        out.write(buffer, 0, n);
++      }
++      return new String(out.toByteArray(), StandardCharsets.UTF_8);
++    }
++    catch (IOException ex) {
++      return String.valueOf(ex);
++    }
++  }
++
 +  private void start() {
 +    started = true;
-+    if (!BlenderActivity_isRunning()) {
-+      try {
-+        startingFile(this).createNewFile();
-+      }
-+      catch (IOException ignored) {
-+      }
-+    }
 +    /* The .blend this was opened with goes along, with the permission to read it. */
 +    Intent intent = new Intent(getIntent());
 +    intent.setClass(this, BlenderActivity.class);
@@ -720,45 +703,6 @@ index 00000000..f4481ced
 +    page.addView(view, at);
 +  }
 +}
-diff --git a/build_files/android/apk/package.sh b/build_files/android/apk/package.sh
-index 335c487e..a75920a9 100755
---- a/build_files/android/apk/package.sh
-+++ b/build_files/android/apk/package.sh
-@@ -352,7 +352,7 @@ echo "[apk] compiling BlenderActivity"
- mkdir -p "$STAGE/javac" "$STAGE/dex"
- "$JAVA_HOME/bin/javac" -classpath "$ANDROID_JAR" -source 17 -target 17 \
-   -d "$STAGE/javac" \
--  "$SCRIPT_DIR/app/src/main/java/org/blender/blender/BlenderActivity.java"
-+  "$SCRIPT_DIR"/app/src/main/java/org/blender/blender/*.java
- "$BT/d8" --min-api "$ANDROID_API" --output "$STAGE/dex" \
-   $(find "$STAGE/javac" -name '*.class')
- 
-@@ -376,6 +376,7 @@ fi
-   --manifest "$SCRIPT_DIR/app/src/main/AndroidManifest.xml" \
-   "$STAGE/rescompiled/res.zip" \
-   -A "$ASSETS" -0 zip \
-+  --version-code "${BLENDER_ANDROID_VERSION_CODE:-1}" --version-name "${BLENDER_ANDROID_VERSION_NAME:-dev}" \
-   --min-sdk-version "$ANDROID_API" --target-sdk-version "$ANDROID_TARGET_API"
- 
- echo "[apk] assembling"
-diff --git a/intern/ghost/intern/GHOST_AndroidMemoryTier.hh b/intern/ghost/intern/GHOST_AndroidMemoryTier.hh
-index 55e30ef7..0f2010e3 100644
---- a/intern/ghost/intern/GHOST_AndroidMemoryTier.hh
-+++ b/intern/ghost/intern/GHOST_AndroidMemoryTier.hh
-@@ -77,6 +77,13 @@ inline uint32_t GHOST_android_ui_dpi()
-         return uint32_t(v);
-       }
-     }
-+    /* From BlenderActivity, which knows how dense the screen is. */
-+    if (const char *env = getenv("BLENDER_ANDROID_UI_DPI")) {
-+      const int v = atoi(env);
-+      if (v >= 96 && v <= 320) {
-+        return uint32_t(v);
-+      }
-+    }
-     return 160;
-   }();
-   return dpi;
 diff --git a/scripts/startup/bl_android_started.py b/scripts/startup/bl_android_started.py
 new file mode 100644
 index 00000000..e71709ba

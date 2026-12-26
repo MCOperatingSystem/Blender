@@ -9,12 +9,12 @@ It is built here from source: the community port [simfeo/blender](https://github
 - the first start unpacks Blender's files with a progress bar instead of a frozen screen
 - Android's "all files" switch is explained before the settings open
 - a phone without Vulkan is told so; after a start that failed there is a safe mode and the error can be sent
-- buttons are about 3 mm high on phones, whatever the screen's density
+- other apps can't run Python in it (the port takes command line arguments from any app, for development)
 
 `version.txt` is the app's version: Blender 5.3.0 is 5.3.100, 5.3.1 is 5.3.200, and the last two
 digits count our own changes. Raise it to release.
 
-- `build.sh`: fetches everything and builds `out/blender-android-VERSION.apk` (CI: about 3 hours the first time)
+- `build.sh`: fetches everything and builds `out/blender-android-VERSION.apk` (CI: about an hour the first time)
 - `test/try.sh`: installs it on an emulated phone, goes through the first start, and has Blender model,
   render, save and export (`test/check.py`)
 
