@@ -1,0 +1,62 @@
+# Blender for phones and tablets, built from source (android/README.md).
+name: Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      # (the key every MCOS app for Android is signed with, so MCOS Updater can update it)
+      - uses: actions/checkout@v4
+        with:
+          repository: Kinggregv2/MCOS-store
+          sparse-checkout: android/release-key.jks
+          sparse-checkout-cone-mode: false
+          path: store
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - name: Tools and room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-14 g++-14 ninja-build cmake ccache git-lfs patchelf zip unzip >/dev/null
+          df -h /
+          echo "CCACHE_DIR=$HOME/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=4G" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/ccache
+          key: android-ccache-${{ github.run_id }}
+          restore-keys: android-ccache-
+      - name: Build
+        run: android/build.sh "$HOME/work-blender" store/android/release-key.jks
+      - if: always()
+        run: ccache -s
+      # (also after a failure: the next try goes on from there)
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/ccache
+          key: android-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-android
+          path: out/*.apk
+          compression-level: 0
+          retention-days: 14
