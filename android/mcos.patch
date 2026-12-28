@@ -28,6 +28,50 @@ index 24cf3a7b..6f9012ef 100644
  
  # ----------------------------------------------------------------------------
  # Android STL type (static/shared)
+diff --git a/intern/ghost/intern/GHOST_SystemSDL.cc b/intern/ghost/intern/GHOST_SystemSDL.cc
+index 3ea95ca2..d32b150d 100644
+--- a/intern/ghost/intern/GHOST_SystemSDL.cc
++++ b/intern/ghost/intern/GHOST_SystemSDL.cc
+@@ -264,6 +264,21 @@ GHOST_TSuccess GHOST_SystemSDL::disposeContext(GHOST_IContext *context)
+   return GHOST_kSuccess;
+ }
+ 
++/* Waits until it is dismissed. */
++GHOST_TSuccess GHOST_SystemSDL::showMessageBox(const char *title,
++                                               const char *message,
++                                               const char * /*help_label*/,
++                                               const char * /*continue_label*/,
++                                               const char * /*link*/,
++                                               GHOST_DialogOptions dialog_options) const
++{
++  const SDL_MessageBoxFlags flags = (dialog_options & GHOST_DialogError) ?
++                                        SDL_MESSAGEBOX_ERROR :
++                                        SDL_MESSAGEBOX_WARNING;
++  return SDL_ShowSimpleMessageBox(flags, title, message, nullptr) ? GHOST_kSuccess :
++                                                                    GHOST_kFailure;
++}
++
+ GHOST_TSuccess GHOST_SystemSDL::getModifierKeys(GHOST_ModifierKeys &keys) const
+ {
+   SDL_Keymod mod = SDL_GetModState();
+diff --git a/intern/ghost/intern/GHOST_SystemSDL.hh b/intern/ghost/intern/GHOST_SystemSDL.hh
+index 50e37469..1e14ed05 100644
+--- a/intern/ghost/intern/GHOST_SystemSDL.hh
++++ b/intern/ghost/intern/GHOST_SystemSDL.hh
+@@ -59,6 +59,13 @@ class GHOST_SystemSDL : public GHOST_System {
+ 
+   GHOST_TSuccess disposeContext(GHOST_IContext *context) override;
+ 
++  GHOST_TSuccess showMessageBox(const char *title,
++                                const char *message,
++                                const char *help_label,
++                                const char *continue_label,
++                                const char *link,
++                                GHOST_DialogOptions dialog_options) const override;
++
+  private:
+ #ifdef WITH_VULKAN_BACKEND
+   static bool SDLCALL vulkanLifecycleEventWatch(void *userdata, SDL_Event *event);
 diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
 index 77591e2a..56be007a 100644
 --- a/release/android/app/build.gradle
@@ -791,10 +835,29 @@ index 00000000..e71709ba
 +def unregister():
 +    pass
 diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
-index 74b2e4d4..908dae8c 100644
+index 74b2e4d4..58cecaff 100644
 --- a/source/blender/windowmanager/intern/wm_init_exit.cc
 +++ b/source/blender/windowmanager/intern/wm_init_exit.cc
-@@ -113,7 +113,7 @@
+@@ -11,6 +11,9 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#ifdef __ANDROID__
++#  include <unistd.h>
++#endif
+ 
+ #include "MEM_guardedalloc.h"
+ 
+@@ -24,7 +27,7 @@
+ #include "BLI_fileops.hh"
+ #include "BLI_listbase.hh"
+ #include "BLI_memory_cache.hh"
+-#include "BLI_path_utils.hh"
++#include "BLI_path_utils.hh" /* `BLI_getenv` too. */
+ #include "BLI_string.hh"
+ #include "BLI_task_c.hh"
+ #include "BLI_threads.hh"
+@@ -113,7 +116,7 @@
  
  #include "GPU_context.hh"
  
@@ -803,3 +866,31 @@ index 74b2e4d4..908dae8c 100644
  #  define WM_ANDROID_BOOT_LOG(stage) \
      do { \
        fprintf(stderr, "[BlenderAndroid] WM_init: %s\n", stage); \
+@@ -162,7 +165,27 @@ static bool gpu_is_init = false;
+ 
+ void WM_init_gpu_backend()
+ {
++#ifdef __ANDROID__
++  /* There is no other backend to go on with: say so instead of crashing at the first window. */
++  if (!GPU_backend_type_selection_detect() && !G.background) {
++    if (GHOST_ISystem *ghost_system = GHOST_ISystem::getSystem()) {
++      ghost_system->showMessageBox(
++          "Blender can't run on this device",
++          "The graphics chip, or its driver, is missing something that Blender needs. "
++          "If there is an Android update for this device, it may bring a newer driver.",
++          "",
++          "",
++          "",
++          GHOST_DialogError);
++    }
++    if (const char *starting = BLI_getenv("BLENDER_ANDROID_STARTING_FILE")) {
++      BLI_delete(starting, false, false); /* (safe mode can't help here) */
++    }
++    _exit(EXIT_SUCCESS);
++  }
++#else
+   GPU_backend_type_selection_detect();
++#endif
+ }
+ 
+ void WM_init_gpu_offscreen()

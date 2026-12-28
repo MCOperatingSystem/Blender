@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries the app on the Android that adb is connected to (as root).   try.sh APK
+# Tries the app on the Android that adb is connected to (as root).   try.sh APK GPU
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 apk=$1 id=org.mcos.blender
@@ -66,6 +66,17 @@ sh_ mkdir -p "$files"
 adb push "$here/check.py" /data/local/tmp/check.py >/dev/null
 sh_ "cp /data/local/tmp/check.py $files/check.py; echo --log \"*\" --log-level info --python $files/check.py > $files/blender_args.txt; chown $owner:$owner $files $files/check.py $files/blender_args.txt; restorecon -R $files"
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
+if [ "${2:-}" = swiftshader_indirect ]; then # (a graphics chip that Blender can't use)
+  for _ in $(seq 20); do
+    sleep 5; timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    sh_ cat /sdcard/ui.xml | grep -q "run on this device" && said=1 && break
+  done
+  shot 2-unsupported
+  [ -n "${said:-}" ] && echo "ok: says that it can't run here" || bad "Blender doesn't say that it can't run here"
+  tap OK; sleep 5; showing && bad "Blender stays open after that"
+  sh_ "test -e $files/starting" && bad "offers safe mode next time"
+  exit $fail
+fi
 for i in $(seq 120); do
   sleep 10
   [ "$i" = 3 ] && shot 2-started
