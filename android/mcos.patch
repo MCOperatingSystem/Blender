@@ -948,10 +948,27 @@ index 9219e763..8dd5a082 100644
     * extension present does not imply. Read back what was actually enabled. */
    extensions.separate_depth_stencil_layouts =
 diff --git a/source/blender/gpu/vulkan/vk_device.cc b/source/blender/gpu/vulkan/vk_device.cc
-index 3f026fcc..f6f52221 100644
+index 3f026fcc..9e394efc 100644
 --- a/source/blender/gpu/vulkan/vk_device.cc
 +++ b/source/blender/gpu/vulkan/vk_device.cc
-@@ -290,8 +290,10 @@ void VKDevice::init_physical_device_features()
+@@ -180,10 +180,15 @@ void VKDevice::init(GHOST_IContext *ghost_context)
+ 
+   /* On Vulkan 1.1 devices, functions promoted to 1.2/1.3 core are only available
+    * under their *KHR names (via the enabled extension). The rest of the backend
+-   * calls the core names, so alias any null core pointer to its KHR twin. */
++   * calls the core names, so alias any null core pointer to its KHR twin.
++   * The other way around, a driver that has them in core may not offer the extension, and
++   * then only the core names are available. Some of the calls use the KHR names. */
+ #define VK_ALIAS_CORE_KHR(fn) \
+   if (functions.fn == nullptr) { \
+     functions.fn = functions.fn##KHR; \
++  } \
++  else if (functions.fn##KHR == nullptr) { \
++    functions.fn##KHR = functions.fn; \
+   }
+   VK_ALIAS_CORE_KHR(vkGetSemaphoreCounterValue);
+   VK_ALIAS_CORE_KHR(vkWaitSemaphores);
+@@ -290,8 +295,10 @@ void VKDevice::init_physical_device_features()
  
    features.pNext = &vk_physical_device_vulkan_11_features_;
    vk_physical_device_vulkan_11_features_.pNext = &vk_physical_device_vulkan_12_features_;
