@@ -17,6 +17,10 @@ m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % re.
 if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1")
   [ -n "$at" ] && sh_ input tap $at
 }
+others() { # closes the box about another app that hangs, such as the home screen right after starting up
+  sh_ dumpsys window | grep "Application Not Responding: " | grep -qv "$id" || return 0
+  echo "(another app hangs; closing it)"; tap "Close app"; sleep 2
+}
 showing() { sh_ dumpsys activity activities | grep -q "ResumedActivity.*$id"; }
 pid_() { sh_ ps -A -o UID,PID,NAME | awk -v u="$owner" '$1 == u {print $2; exit}'; } # (pidof doesn't find it)
 busy() { # what Blender is doing, for when it takes too long
@@ -56,13 +60,14 @@ sh_ "ls /vendor/lib64/hw/vulkan*; getprop | grep -E 'hardware.(vulkan|egl)|gfxst
 sh_ getprop ro.product.cpu.abilist; sh_ getprop ro.build.version.release; sh_ cmd gpu vkjson 2>/dev/null | grep -m3 -E '"(deviceName|apiVersion|driverVersion)"'
 echo "the graphics chip's extensions: $(sh_ cmd gpu vkjson 2>/dev/null | grep -oE 'VK_(KHR|EXT)_[a-z0-9_]+' | sort -u | tr '\n' ' ')"
 sh_ settings put secure immersive_mode_confirmations confirmed >/dev/null
+others
 timeout 600 adb install -r "$apk" || { bad install; exit 1; }
 adb logcat -c
 sh_ setprop debug.blender.log 1  # (Blender logs what it draws)
 
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
 sleep 1; shot 1-unpacking
-for _ in $(seq 90); do tap "Not now" && break; sleep 2; done
+for _ in $(seq 90); do others; tap "Not now" && break; sleep 2; done
 sleep 3
 sh_ "test -e $files/.extract_stamp" && echo "ok: unpacked" || bad "Blender's files weren't unpacked"
 sh_ am force-stop "$id"
@@ -77,7 +82,7 @@ sh_ "cp /data/local/tmp/check.py $files/check.py; echo --log \"*\" --log-level i
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
 if [ "${2:-}" = cant ]; then # (a graphics chip that Blender can't use)
   for _ in $(seq 20); do
-    sleep 5; timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    sleep 5; others; timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
     sh_ cat /sdcard/ui.xml | grep -q "run on this device" && said=1 && break
   done
   shot 2-unsupported
@@ -88,7 +93,7 @@ if [ "${2:-}" = cant ]; then # (a graphics chip that Blender can't use)
   exit $fail
 fi
 for i in $(seq 120); do
-  sleep 10
+  sleep 10; others
   sh_ dumpsys window | grep -q "Application Not Responding: $id" && { echo "didn't react for five seconds (at $((i * 10)) s)"; tap Wait; }
   [ "$i" = 3 ] && shot 2-started
   [ "$i" = 12 ] && busy
