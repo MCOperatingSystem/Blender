@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Tries the app on the Android that adb is connected to (as root).   try.sh APK runs|cant
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+apk=$1 id=org.mcos.blender
+files=/data/data/$id/files
+mkdir -p screens
+fail=0
+bad() { echo "FAILED: $*"; fail=1; }
+sh_() ( set -o pipefail; timeout 60 adb shell "$@" | tr -d '\r' ) # (ends the way the command did)
+shot() { timeout 60 adb exec-out screencap -p > "screens/$1.png" || true; }
+tap() { # the button with this text
+  timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  at=$(sh_ cat /sdcard/ui.xml | python3 -c '
+import re, sys
+m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % re.escape(sys.argv[1]), sys.stdin.read())
+if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1")
+  [ -n "$at" ] && sh_ input tap $at
+}
+others() { # closes the box about another app that hangs, such as the home screen right after starting up
+  sh_ dumpsys window | grep "Application Not Responding: " | grep -qv "$id" || return 0
+  echo "(another app hangs; closing it)"; tap "Close app"; sleep 2
+}
+showing() { sh_ dumpsys activity activities | grep -q "ResumedActivity.*$id"; }
+pid_() { sh_ ps -A -o UID,PID,NAME | awk -v u="$owner" '$1 == u {print $2; exit}'; } # (pidof doesn't find it)
+busy() { # what Blender is doing, for when it takes too long
+  pid=$(pid_); echo "--- after $((i * 10)) seconds, process $pid, its threads by processor time"
+  sh_ dumpsys window | grep -m2 -E "mCurrentFocus|mFocusedApp"
+  sh_ top -H -b -n 1 -p "$pid" | head -25
+  sh_ "for t in /proc/$pid/task/*; do s=\$(cut -d' ' -f3 \$t/stat); [ \$s = D ] || [ \$s = R ] && { echo \$t \$s \$(cat \$t/wchan); cat \$t/stack; cat \$t/syscall; }; done 2>&1" | head -60
+  sh_ debuggerd -b "$pid" > "screens/stacks-$i.txt"; grep -A14 -E 'sysTid=|^"' "screens/stacks-$i.txt" | cut -c1-200 | head -${1:-120}
+}
+finish() {
+  timeout 60 adb logcat -d -b main,system,crash,events > screens/logcat.txt
+  # (everything Blender's process logged; then what Android says about a crash)
+  p=$(sed -nE 's/.*ActivityManager: Start proc ([0-9]+):org.mcos.blender.*/\1/p' screens/logcat.txt | tail -1)
+  awk -v p="${p:-none}" '$3 == p' screens/logcat.txt |
+    grep -vE "Access denied finding|Unknown function is used|HostConnection|auditd|avc: |ALSOFT|AudioStream|wm_on_" > screens/blender.txt
+  if [ "$(wc -l < screens/blender.txt)" -gt 500 ]; then
+    head -250 screens/blender.txt; echo ...; tail -250 screens/blender.txt
+  else cat screens/blender.txt; fi | cut -c1-300
+  grep "blender : crash" screens/logcat.txt | python3 "$here/crash.py" "$(dirname "$apk")/functions.txt.gz"
+  echo "--- graphics calls this emulated phone doesn't have"
+  grep -o "vkGetDeviceProcAddr: .*" screens/logcat.txt | sort -u | cut -d' ' -f2 | tr '\n' ' ' | cut -c1-16000; echo
+  for f in $(sh_ ls /data/anr | head -3); do # (when Blender didn't react: what its screen waited for, and Blender itself)
+    sh_ cat "/data/anr/$f" > "screens/$f.txt"; echo "--- didn't react: $f"
+    grep -m1 "^Subject" "screens/$f.txt"
+    for t in main SDLThread; do grep -m3 -A32 "^\"$t" "screens/$f.txt" | cut -c1-200; done
+  done
+  grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
+  grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|F libc" screens/logcat.txt | cut -c1-240 | tail -80
+}
+trap finish EXIT
+
+for _ in $(seq 20); do
+  timeout 20 adb root >/dev/null 2>&1; timeout 60 adb wait-for-device; sleep 2
+  [ "$(sh_ id -u)" = 0 ] && break
+done
+sh_ "ls /vendor/lib64/hw/vulkan*; getprop | grep -E 'hardware.(vulkan|egl)|gfxstream'"
+sh_ getprop ro.product.cpu.abilist; sh_ getprop ro.build.version.release; sh_ cmd gpu vkjson 2>/dev/null | grep -m3 -E '"(deviceName|apiVersion|driverVersion)"'
+echo "the graphics chip's extensions: $(sh_ cmd gpu vkjson 2>/dev/null | grep -oE 'VK_(KHR|EXT)_[a-z0-9_]+' | sort -u | tr '\n' ' ')"
+sh_ settings put secure immersive_mode_confirmations confirmed >/dev/null
+others
+timeout 600 adb install -r "$apk" || { bad install; exit 1; }
+adb logcat -c
+sh_ setprop debug.blender.log 1  # (Blender logs what it draws)
+
+sh_ am start -W -n "$id/org.blender.blender.StartActivity"
+sleep 1; shot 1-unpacking
+for _ in $(seq 90); do others; tap "Not now" && break; sleep 2; done
+sleep 3
+sh_ "test -e $files/.extract_stamp" && echo "ok: unpacked" || bad "Blender's files weren't unpacked"
+sh_ am force-stop "$id"
+# Now with the switch on, the way someone who tapped Continue has it; the ask must be gone.
+sh_ rm -f "$files/starting"
+sh_ rm -rf "/data/data/$id/shared_prefs"
+sh_ appops set "$id" MANAGE_EXTERNAL_STORAGE allow
+owner=$(sh_ stat -c %u "/data/data/$id")
+sh_ mkdir -p "$files"
+adb push "$here/check.py" /data/local/tmp/check.py >/dev/null
+sh_ "cp /data/local/tmp/check.py $files/check.py; echo --log \"*\" --log-level info --python $files/check.py > $files/blender_args.txt; chown $owner:$owner $files $files/check.py $files/blender_args.txt; restorecon -R $files"
+sh_ am start -W -n "$id/org.blender.blender.StartActivity"
+if [ "${2:-}" = cant ]; then # (a graphics chip that Blender can't use)
+  for _ in $(seq 20); do
+    sleep 5; others; timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    sh_ cat /sdcard/ui.xml | grep -q "run on this device" && said=1 && break
+  done
+  shot 2-unsupported
+  i=10
+  [ -n "${said:-}" ] && echo "ok: says that it can't run here" || { bad "Blender doesn't say that it can't run here"; busy; }
+  tap OK; sleep 5; showing && bad "Blender stays open after that"
+  sh_ "test -e $files/starting" && bad "offers safe mode next time"
+  exit $fail
+fi
+for i in $(seq 120); do
+  sleep 10; others
+  sh_ dumpsys window | grep -q "Application Not Responding: $id" && { echo "didn't react for five seconds (at $((i * 10)) s)"; tap Wait; }
+  [ "$i" = 3 ] && shot 2-started
+  [ "$i" = 12 ] && busy
+  [ "$i" = 40 ] && busy 40
+  # (the window isn't up after seven minutes: it won't come)
+  [ "$i" = 42 ] && sh_ "test -e $files/starting" && break
+  sh_ "test -e $files/check.json" && [ -n "$(sh_ "cat $files/view.json 2>/dev/null")" ] && break
+  # (its process can outlive its screen, so look at the screen; twice, in case adb was only slow)
+  showing || { sleep 5; showing || { bad "Blender closed"; shot closed; exit 1; }; }
+done
+shot 3-blender
+steps() { sh_ cat "$files/$1" | python3 -c '
+import json, sys
+steps = json.load(sys.stdin)
+for name, r in steps.items():
+    print(name, "ok" if r["ok"] else "FAILED", r.get("value", r.get("error")), r.get("seconds", ""))
+sys.exit(not all(r["ok"] for r in steps.values()))' || bad "not everything works in Blender ($1)"; }
+steps check.json
+sh_ "test -e $files/starting" && bad "Blender doesn't say that it started"
+size=$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size#*x} h=${size%x*}  # (it lies on its side)
+sh_ input tap $((w * 35 / 100)) $((h / 2)); sleep 5  # (closes the splash screen)
+before=$(sh_ cat "$files/view.json"); echo "$before"
+sh_ input swipe $((w * 35 / 100)) $((h / 2)) $((w * 55 / 100)) $((h * 60 / 100)) 1500
+sleep 6
+after=$(sh_ cat "$files/view.json"); echo "$after"
+python3 -c '
+import json, sys
+a, b = (json.loads(x)["turn"] for x in sys.argv[1:])
+sys.exit(max(abs(x - y) for x, y in zip(a, b)) < 0.01)' "$before" "$after" && echo "ok: one finger turns the view" || bad "one finger doesn't turn the view"
+shot 4-turned
+sh_ touch "$files/usd.go"
+for _ in $(seq 12); do sleep 5; sh_ "test -e $files/usd.json" && break; done
+steps usd.json
+exit $fail

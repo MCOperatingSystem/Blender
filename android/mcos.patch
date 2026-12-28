@@ -1,0 +1,1286 @@
+diff --git a/build_files/cmake/platform/platform_android_stage.cmake b/build_files/cmake/platform/platform_android_stage.cmake
+index e550fbb6..a1c5efb4 100644
+--- a/build_files/cmake/platform/platform_android_stage.cmake
++++ b/build_files/cmake/platform/platform_android_stage.cmake
+@@ -161,6 +161,19 @@ endif()
+ 
+ # Copy the portable target version directory tree for it to be extracted by BlenderActivity on app startup.
+ file(COPY "${INSTALL_TARGET_DIR}" DESTINATION "${assets_dir}/extract/" ${copy_excludes})
++# USD's descriptions of its schemas and file formats: next to where BlenderActivity links its library.
++if(EXISTS "${INSTALL_TARGET_DIR}/../lib/usd/plugInfo.json")
++  file(COPY "${INSTALL_TARGET_DIR}/../lib/usd" DESTINATION "${assets_dir}/extract/lib/" ${copy_excludes})
++elseif(EXISTS "${INSTALL_TARGET_DIR}/datafiles/usd/plugInfo.json")
++  file(COPY "${INSTALL_TARGET_DIR}/datafiles/usd" DESTINATION "${assets_dir}/extract/lib/" ${copy_excludes})
++elseif(EXISTS "${INSTALL_TARGET_DIR}/../lib/libusd_ms.so")
++  message(FATAL_ERROR "Gradle staging: USD's plugInfo.json is missing")
++endif()
++# Their names, for BlenderRuntime.java.
++file(GLOB_RECURSE runtime_files LIST_DIRECTORIES false
++  RELATIVE "${assets_dir}/extract" "${assets_dir}/extract/*")
++list(JOIN runtime_files "\n" runtime_files)
++file(WRITE "${assets_dir}/extract_files.txt" "${runtime_files}\n")
+ message(STATUS "Gradle staging: Runtime files staged")
+ 
+ 
+diff --git a/build_files/cmake/platform/platform_android_toolchain.cmake b/build_files/cmake/platform/platform_android_toolchain.cmake
+index 24cf3a7b..6f9012ef 100644
+--- a/build_files/cmake/platform/platform_android_toolchain.cmake
++++ b/build_files/cmake/platform/platform_android_toolchain.cmake
+@@ -75,7 +75,8 @@ message(STATUS "Using Android ABI: ${ANDROID_ABI}")
+ # - Used to be 28 (min Android 9.0), bumped to 29 to support timespec_get for BLI's uuid.cc.
+ #   It should be possible to lower it back down by adding an ifdef switch in uuid.cc
+ 
+-set(ANDROID_PLATFORM android-29)
++# - MCOS: 31 (Android 12), what the port is tested from. BlenderActivity uses API 30.
++set(ANDROID_PLATFORM android-31)
+ 
+ # ----------------------------------------------------------------------------
+ # Android STL type (static/shared)
+diff --git a/intern/ghost/intern/GHOST_ContextVK.cc b/intern/ghost/intern/GHOST_ContextVK.cc
+index 9b0e4f24..343ab857 100644
+--- a/intern/ghost/intern/GHOST_ContextVK.cc
++++ b/intern/ghost/intern/GHOST_ContextVK.cc
+@@ -270,8 +270,16 @@ class GHOST_DeviceVK {
+     features_11.pNext = &features_timeline_semaphore;
+     features_timeline_semaphore.pNext = &features_buffer_device_address;
+     features_buffer_device_address.pNext = &features_separate_depth_stencil_layouts;
+-    features_separate_depth_stencil_layouts.pNext = &features_robustness2;
+-    features_robustness2.pNext = &features_acceleration_structure;
++    /* Only asked for when the device has them: the Android emulator's driver aborts otherwise. */
++    init_extensions();
++    void **next = &features_separate_depth_stencil_layouts.pNext;
++    if (extensions.is_supported(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) {
++      *next = &features_robustness2;
++      next = &features_robustness2.pNext;
++    }
++    if (extensions.is_supported(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)) {
++      *next = &features_acceleration_structure;
++    }
+ 
+     if (properties.properties.apiVersion >= VK_API_VERSION_1_2) {
+       features_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+@@ -288,7 +296,6 @@ class GHOST_DeviceVK {
+     }
+ 
+     volk::vkGetPhysicalDeviceFeatures2(vk_physical_device, &features);
+-    init_extensions();
+   }
+ 
+   ~GHOST_DeviceVK()
+diff --git a/intern/ghost/intern/GHOST_SystemPathsUnix.cc b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
+index 6631af75..95757212 100644
+--- a/intern/ghost/intern/GHOST_SystemPathsUnix.cc
++++ b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
+@@ -122,6 +122,39 @@ static std::optional<std::string> user_special_dir_query(GHOST_TUserSpecialDirTy
+ {
+   const char *type_str;
+ 
++#ifdef __ANDROID__
++  /* There is no `xdg-user-dir`: the folders are in the storage that all apps share. Without the
++   * permission for it there are none (Blender then starts in its own folder). */
++  const char *shared = nullptr;
++  switch (type) {
++    case GHOST_kUserSpecialDirDesktop:
++      shared = "";
++      break;
++    case GHOST_kUserSpecialDirDocuments:
++      shared = "/Documents";
++      break;
++    case GHOST_kUserSpecialDirDownloads:
++      shared = "/Download";
++      break;
++    case GHOST_kUserSpecialDirMusic:
++      shared = "/Music";
++      break;
++    case GHOST_kUserSpecialDirPictures:
++      shared = "/Pictures";
++      break;
++    case GHOST_kUserSpecialDirVideos:
++      shared = "/Movies";
++      break;
++    default:
++      break;
++  }
++  if (shared) {
++    const char *storage = getenv("EXTERNAL_STORAGE");
++    const std::string path = std::string(storage ? storage : "/sdcard") + shared;
++    return (access(path.c_str(), R_OK | W_OK) == 0) ? std::optional(path) : std::nullopt;
++  }
++#endif
++
+   switch (type) {
+     case GHOST_kUserSpecialDirDesktop:
+       type_str = "DESKTOP";
+diff --git a/intern/ghost/intern/GHOST_SystemSDL.cc b/intern/ghost/intern/GHOST_SystemSDL.cc
+index 3ea95ca2..d32b150d 100644
+--- a/intern/ghost/intern/GHOST_SystemSDL.cc
++++ b/intern/ghost/intern/GHOST_SystemSDL.cc
+@@ -264,6 +264,21 @@ GHOST_TSuccess GHOST_SystemSDL::disposeContext(GHOST_IContext *context)
+   return GHOST_kSuccess;
+ }
+ 
++/* Waits until it is dismissed. */
++GHOST_TSuccess GHOST_SystemSDL::showMessageBox(const char *title,
++                                               const char *message,
++                                               const char * /*help_label*/,
++                                               const char * /*continue_label*/,
++                                               const char * /*link*/,
++                                               GHOST_DialogOptions dialog_options) const
++{
++  const SDL_MessageBoxFlags flags = (dialog_options & GHOST_DialogError) ?
++                                        SDL_MESSAGEBOX_ERROR :
++                                        SDL_MESSAGEBOX_WARNING;
++  return SDL_ShowSimpleMessageBox(flags, title, message, nullptr) ? GHOST_kSuccess :
++                                                                    GHOST_kFailure;
++}
++
+ GHOST_TSuccess GHOST_SystemSDL::getModifierKeys(GHOST_ModifierKeys &keys) const
+ {
+   SDL_Keymod mod = SDL_GetModState();
+diff --git a/intern/ghost/intern/GHOST_SystemSDL.hh b/intern/ghost/intern/GHOST_SystemSDL.hh
+index 50e37469..1e14ed05 100644
+--- a/intern/ghost/intern/GHOST_SystemSDL.hh
++++ b/intern/ghost/intern/GHOST_SystemSDL.hh
+@@ -59,6 +59,13 @@ class GHOST_SystemSDL : public GHOST_System {
+ 
+   GHOST_TSuccess disposeContext(GHOST_IContext *context) override;
+ 
++  GHOST_TSuccess showMessageBox(const char *title,
++                                const char *message,
++                                const char *help_label,
++                                const char *continue_label,
++                                const char *link,
++                                GHOST_DialogOptions dialog_options) const override;
++
+  private:
+ #ifdef WITH_VULKAN_BACKEND
+   static bool SDLCALL vulkanLifecycleEventWatch(void *userdata, SDL_Event *event);
+diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
+index 77591e2a..56be007a 100644
+--- a/release/android/app/build.gradle
++++ b/release/android/app/build.gradle
+@@ -15,12 +15,10 @@ android {
+     compileSdkVersion = 36
+ 
+     defaultConfig {
+-        applicationId = 'org.blender.blender'
++        applicationId = 'org.mcos.blender'
+ 
+-        // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
+-        // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
+-        versionCode = project.property('blenderVersionCode').toInteger()
+-        versionName = project.property('blenderVersionName').toString()
++        versionCode = System.getenv('MCOS_VERSION_CODE').toInteger()
++        versionName = System.getenv('MCOS_VERSION')
+ 
+         // minSdk corresponds to the CMake ANDROID_PLATOFRM, defined in platform_android_toolchain.cmake
+         // targetSdk sets the application runtime behavior, set to the latest Android version we have
+@@ -48,11 +46,18 @@ android {
+         ignoreAssetsPattern = ''
+     }
+ 
++    signingConfigs {
++        mcos {
++            storeFile = file(System.getenv('MCOS_KEYSTORE'))
++            storePassword = System.getenv('MCOS_KEY_PASSWORD')
++            keyAlias = System.getenv('MCOS_KEY_ALIAS')
++            keyPassword = System.getenv('MCOS_KEY_PASSWORD')
++        }
++    }
++
+     buildTypes {
+         release {
+-            // For development: Keep release build debuggable, allowing for package file access (among others).
+-            signingConfig = signingConfigs.debug
+-            debuggable = true
++            signingConfig = signingConfigs.mcos
+         }
+     }
+ }
+diff --git a/release/android/app/src/main/AndroidManifest.xml b/release/android/app/src/main/AndroidManifest.xml
+index 6ff150a0..9a9c8ecc 100644
+--- a/release/android/app/src/main/AndroidManifest.xml
++++ b/release/android/app/src/main/AndroidManifest.xml
+@@ -35,13 +35,11 @@
+                  android:enableOnBackInvokedCallback="false"
+                  android:hardwareAccelerated="true">
+ 
+-        <activity android:name="org.blender.blender.BlenderActivity"
++        <!-- Unpacks Blender's files and asks what is needed, then passes on. -->
++        <activity android:name="org.blender.blender.StartActivity"
+                   android:label="@string/app_name"
+-                  android:alwaysRetainTaskState="true"
+-                  android:launchMode="singleInstance"
+-                  android:screenOrientation="userLandscape"
+-                  android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+-                  android:preferMinimalPostProcessing="true"
++                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
++                  android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+                   android:exported="true"
+         >
+             <intent-filter>
+@@ -74,6 +72,20 @@
+                 <data android:pathPattern=".*\\..*\\..*\\.blend"/>
+             </intent-filter>
+         </activity>
++
++        <!-- For a change missing from configChanges Android makes the screen anew, and SDL then ends Blender,
++             unsaved work included. (assetsPaths: new colours after
++             a new wallpaper; mcc and mnc: the SIM card finds another network.) -->
++        <activity android:name="org.blender.blender.BlenderActivity"
++                  android:label="@string/app_name"
++                  android:alwaysRetainTaskState="true"
++                  android:launchMode="singleInstance"
++                  android:screenOrientation="userLandscape"
++                  android:configChanges="assetsPaths|mcc|mnc|density|colorMode|touchscreen|layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
++                  android:preferMinimalPostProcessing="true"
++                  android:exported="false"
++        >
++        </activity>
+     </application>
+ 
+ </manifest>
+diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
+index 44dbbfa5..c7cc305d 100644
+--- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
++++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
+@@ -2,14 +2,13 @@ package org.blender.blender;
+ 
+ import android.app.ActivityManager;
+ import android.content.Context;
+-import android.content.res.AssetManager;
+ import android.content.Intent;
+ import android.database.Cursor;
+ import android.net.Uri;
+ import android.provider.DocumentsContract;
+ import android.os.Bundle;
+ import android.os.Environment;
+-import android.provider.Settings;
++import android.system.ErrnoException;
+ import android.system.Os;
+ import android.util.Log;
+ import android.view.View;
+@@ -23,7 +22,9 @@ import java.nio.file.Files;
+ import java.nio.file.StandardCopyOption;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ 
+ import org.libsdl.app.SDLActivity;
+ import org.libsdl.app.SDLSurface;
+@@ -31,13 +32,14 @@ import org.libsdl.app.SDLSurface;
+ /**
+  * Main Blender Activity, extending SDLActivity.
+  *
+- * Takes care of extracting the Blender portable version runtime directory from the APK assets,
+- * in addition to some SDL specific overrides to load the main Blender shared library and an
++ * Opened by StartActivity, which unpacks the runtime directory. Takes care of some SDL specific overrides to load the main Blender shared library and an
+  * argument helper.
+  */
+ public class BlenderActivity extends SDLActivity {
+     private static final String LOG_TAG = "blender";
+ 
++    static boolean running = false;
++
+     @Override
+     protected String[] getLibraries() {
+         /* Add libblender.so (main Blender executable). */
+@@ -49,22 +51,17 @@ public class BlenderActivity extends SDLActivity {
+ 
+     @Override
+     protected String[] getArguments() {
+-        /* Utility hook to pass command-line start-up arguments via ADB.
+-         *
+-         * Usage example:
+-         *   adb shell am start -n org.blender.blender/.BlenderActivity --es args '"--debug-gpu --log ghost.*,gpu.* --log-level debug"'
+-         *
+-         * TODO: Disable for non-debug builds, as otherwise this could lead to injection (any other app can launch
+-         *       the Blender activity with a --python-expr)
+-         */
+-
+-        /* NOTE: naively whitespace-split, quoting (as in --python-expr "something space something") is not supported. */
++        /* From a file only this app can write (StartActivity's safe mode, tests): an intent extra would let
++         * any app on the phone run Python in here. Split at whitespace, no quoting. */
+         List<String> arguments = new ArrayList<>();
+-        Intent intent = getIntent();
+-
+-        String extraArguments = intent.getStringExtra("args");
+-        if (extraArguments != null && !extraArguments.trim().isEmpty()) {
+-            Collections.addAll(arguments, extraArguments.trim().split("\\s+"));
++        try {
++            String extra = new String(Files.readAllBytes(StartActivity.argsFile(this).toPath()), StandardCharsets.UTF_8);
++            if (!extra.trim().isEmpty()) {
++                Collections.addAll(arguments, extra.trim().split("\\s+"));
++            }
++        }
++        catch (IOException e) {
++            /* There usually is none. */
+         }
+ 
+         if (startupBlendFile != null) {
+@@ -207,23 +204,6 @@ public class BlenderActivity extends SDLActivity {
+         return destination.getAbsolutePath();
+     }
+ 
+-    private static void extractAssetDir(AssetManager assets, String path, File targetDir) throws IOException {
+-        String[] names = assets.list(path);
+-        if (names == null || names.length == 0) {
+-            try (InputStream in = assets.open(path)) {
+-                Files.copy(in, new File(targetDir, path).toPath(), StandardCopyOption.REPLACE_EXISTING);
+-            }
+-            return;
+-        }
+-        File dir = new File(targetDir, path);
+-        if (!dir.mkdirs() && !dir.isDirectory()) {
+-            throw new IOException("Failed to create " + dir);
+-        }
+-        for (String name : names) {
+-            extractAssetDir(assets, path + "/" + name, targetDir);
+-        }
+-    }
+-
+     private static void deleteRecursive(File file) throws IOException {
+         File[] children = file.listFiles();
+         if (children != null) {
+@@ -236,39 +216,6 @@ public class BlenderActivity extends SDLActivity {
+         }
+     }
+ 
+-    /* Ensure the extracted portable version directory is up-to-date and re-extract it if needed. */
+-    private File extractIfNeeded() throws Exception {
+-        String extractDirName = "extract";
+-        String stampFileName = ".extract_stamp";
+-
+-        File extractDir = new File(getFilesDir(), extractDirName);
+-        File stampFile = new File(getFilesDir(), stampFileName);
+-
+-        /* Stamp token: `lastUpdateTime` changes when the app has been updated or re-installed, clean
+-         * and re-extract in this case. */
+-        String stampToken = Long.toString(
+-            getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime);
+-
+-        if (extractDir.isDirectory()
+-            && stampFile.isFile()
+-            && stampToken.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8))) {
+-            return extractDir;
+-        }
+-
+-        Log.i(LOG_TAG, "Portable version directory missing or outdated, clearing and extracting...");
+-
+-        /* Fully clean rather than overwrite to ensure files dropped since the previous version do not
+-         * linger in the extracted tree. */
+-        deleteRecursive(extractDir);
+-        extractAssetDir(getAssets(), extractDirName, getFilesDir());
+-
+-        /* Written last to ensure an interrupted extraction leaves no stamp and re-runs on the next launch. */
+-        Files.write(stampFile.toPath(), stampToken.getBytes(StandardCharsets.UTF_8));
+-
+-        Log.i(LOG_TAG, "Portable version directory extracted to " + extractDir);
+-        return extractDir;
+-    }
+-
+     private void hideNavigationBar() {
+         /* Use the same system UI flags as SDL, but keep the status bar visible. */
+         View decorView = getWindow().getDecorView();
+@@ -301,13 +248,23 @@ public class BlenderActivity extends SDLActivity {
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         try {
+-            File extractDir = extractIfNeeded();
++            running = true;
++            /* StartActivity has unpacked the files already, unless Android itself brought this screen back. */
++            BlenderRuntime.install(this, null);
++            File extractDir = BlenderRuntime.dir(this);
++
++            linkLibraries(new File(extractDir, "lib"));
++
++            /* There until bl_android_started.py removes it: StartActivity offers help when it stays. */
++            File starting = StartActivity.startingFile(this);
++            starting.createNewFile();
++            setenv("BLENDER_ANDROID_STARTING_FILE", starting.getAbsolutePath());
+ 
+             /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
+              * exposed by the NDK. Also allows defining its paths in less places. Temporary, shall be
+              * replaced by a NativeActivity property access, or direct access to the APK assets which
+              * would remove the need for extraction altogether. */
+-            Os.setenv("BLENDER_ANDROID_EXTRACT_DIR", extractDir.getAbsolutePath(), true);
++            setenv("BLENDER_ANDROID_EXTRACT_DIR", extractDir.getAbsolutePath());
+ 
+             /* User home and temp directories, emulated from Linux and fed via environment variables.
+              * For now, give a custom sub-folder for $HOME, without which the user drops into the app
+@@ -315,12 +272,12 @@ public class BlenderActivity extends SDLActivity {
+              * TODO: Replace with a proper Blender-side Android implementation. */
+             File homeDir = new File(getFilesDir(), "home");
+             homeDir.mkdir();
+-            Os.setenv("HOME", homeDir.getAbsolutePath(), true);
+-            Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
++            setenv("HOME", homeDir.getAbsolutePath());
++            setenv("TMPDIR", getCacheDir().getAbsolutePath());
+ 
+             /* GHOST scales its DPI hint by this so the UI keeps its physical size. */
+             renderScaleDivisor = computeRenderScaleDivisor();
+-            Os.setenv("BLENDER_ANDROID_RENDER_DIVISOR", Integer.toString(renderScaleDivisor), true);
++            setenv("BLENDER_ANDROID_RENDER_DIVISOR", Integer.toString(renderScaleDivisor));
+             Log.i(LOG_TAG, "Render scale divisor: " + renderScaleDivisor);
+         } catch (Exception e) {
+             throw new RuntimeException("Failed to extract Blender runtime files", e);
+@@ -334,19 +291,43 @@ public class BlenderActivity extends SDLActivity {
+         }
+ 
+         super.onCreate(savedInstanceState);
+-        requestAllFilesAccessIfNeeded();
+-    }
+ 
+-    private void requestAllFilesAccessIfNeeded() {
+-        if (Environment.isExternalStorageManager()) {
+-            return;
+-        }
+-        try {
+-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+-                                     Uri.parse("package:" + getPackageName())));
++        /* Blender itself only starts once this screen is showing, so this is in time. */
++        if (!mBrokenLibraries) {
++            for (Map.Entry<String, String> variable : environment.entrySet()) {
++                nativeSetenv(variable.getKey(), variable.getValue());
++            }
+         }
+-        catch (Exception e) {
+-            Log.w(LOG_TAG, "Failed to open the all-files access settings", e);
++    }
++
++    /* Add-ons (glTF's compression) and USD look for Blender's libraries in here. Android puts them elsewhere,
++     * in a new place after every update. */
++    private void linkLibraries(File dir) {
++        dir.mkdirs();
++        File[] libraries = new File(getApplicationInfo().nativeLibraryDir).listFiles();
++        for (File library : libraries != null ? libraries : new File[0]) {
++            File link = new File(dir, library.getName());
++            link.delete();
++            try {
++                Os.symlink(library.getAbsolutePath(), link.getAbsolutePath());
++            } catch (ErrnoException e) {
++                Log.w(LOG_TAG, "No link to " + library, e);
++            }
+         }
+     }
++
++    private final Map<String, String> environment = new LinkedHashMap<>();
++
++    /* Set twice: where Android translates ARM apps (x86 emulators, Chromebooks), Blender has a C library of its
++     * own that doesn't see what Os.setenv() sets, only what is set from native code. */
++    private void setenv(String name, String value) throws ErrnoException {
++        Os.setenv(name, value, true);
++        environment.put(name, value);
++    }
++
++    @Override
++    protected void onDestroy() {
++        running = false;
++        super.onDestroy();
++    }
+ }
+diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
+new file mode 100644
+index 00000000..de500f0f
+--- /dev/null
++++ b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
+@@ -0,0 +1,117 @@
++/* SPDX-FileCopyrightText: 2026 MCOS
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++package org.blender.blender;
++
++import android.content.Context;
++import android.content.res.AssetManager;
++
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.InputStreamReader;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * The files Blender needs on disk (Python, scripts, datafiles), unpacked from the APK once after
++ * every install or update. Apart from BlenderActivity so that StartActivity can do it with a
++ * progress bar.
++ */
++final class BlenderRuntime {
++
++  /** The names of all files, written by platform_android_stage.cmake: Android lists assets slowly. */
++  private static final String LIST = "extract_files.txt";
++
++  interface Progress {
++    void at(int percent);
++  }
++
++  private BlenderRuntime() {}
++
++  static File dir(Context context) {
++    return new File(context.getFilesDir(), "extract");
++  }
++
++  private static File stampFile(Context context) {
++    return new File(context.getFilesDir(), ".extract_stamp");
++  }
++
++  /* The install time rather than the version: an APK installed over the same version must not
++   * run the old one's scripts. */
++  private static String stamp(Context context) {
++    try {
++      return Long.toString(
++          context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime);
++    }
++    catch (Exception ex) {
++      return "0";
++    }
++  }
++
++  static boolean isReady(Context context) {
++    try {
++      return dir(context).isDirectory() &&
++             stamp(context).equals(new String(
++                 Files.readAllBytes(stampFile(context).toPath()), StandardCharsets.UTF_8));
++    }
++    catch (IOException ex) {
++      return false;
++    }
++  }
++
++  static synchronized void install(Context context, Progress progress) throws IOException {
++    if (isReady(context)) {
++      return;
++    }
++    stampFile(context).delete();
++    /* Everything goes first, so files the new version no longer has don't stay. */
++    deleteTree(dir(context));
++    AssetManager assets = context.getAssets();
++    List<String> names = new ArrayList<>();
++    try (BufferedReader in = new BufferedReader(
++             new InputStreamReader(assets.open(LIST), StandardCharsets.UTF_8)))
++    {
++      for (String line; (line = in.readLine()) != null;) {
++        if (!line.isEmpty()) {
++          names.add(line);
++        }
++      }
++    }
++    Set<File> made = new HashSet<>();
++    int shown = -1;
++    for (int i = 0; i < names.size(); i++) {
++      File out = new File(dir(context), names.get(i));
++      File parent = out.getParentFile();
++      if (made.add(parent) && !parent.mkdirs() && !parent.isDirectory()) {
++        throw new IOException("cannot create " + parent);
++      }
++      try (InputStream in = assets.open("extract/" + names.get(i))) {
++        Files.copy(in, out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
++      }
++      int percent = (i + 1) * 100 / names.size();
++      if (percent != shown && progress != null) {
++        shown = percent;
++        progress.at(percent);
++      }
++    }
++    /* Last, so an unpacking that was cut off starts over. */
++    Files.write(stampFile(context).toPath(), stamp(context).getBytes(StandardCharsets.UTF_8));
++  }
++
++  private static void deleteTree(File file) {
++    File[] children = Files.isSymbolicLink(file.toPath()) ? null : file.listFiles();
++    if (children != null) {
++      for (File child : children) {
++        deleteTree(child);
++      }
++    }
++    file.delete();
++  }
++}
+diff --git a/release/android/app/src/main/java/org/blender/blender/StartActivity.java b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
+new file mode 100644
+index 00000000..4eb55d2a
+--- /dev/null
++++ b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
+@@ -0,0 +1,290 @@
++/* SPDX-FileCopyrightText: 2026 MCOS
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++package org.blender.blender;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Environment;
++import android.provider.Settings;
++import android.util.Log;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.WindowManager;
++import android.widget.Button;
++import android.widget.LinearLayout;
++import android.widget.ProgressBar;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * What the app icon opens. Usually passes straight on to BlenderActivity; before that it
++ *  - says so when the graphics chip can't run Blender,
++ *  - unpacks Blender's files after an install or update, with a progress bar,
++ *  - explains Android's "all files" switch before sending anyone there,
++ *  - offers help when Blender closed while starting the last time.
++ */
++public class StartActivity extends Activity {
++
++  private static final String TAG = "Blender";
++  private static final int VULKAN_1_1 = 0x401000;
++
++  private LinearLayout page;
++  private boolean askedForFiles = false;
++  private boolean unpacking = false;
++  private boolean started = false;
++  private boolean vulkanAccepted = false;
++  private boolean failureSeen = false;
++
++  /** Exists from the moment Blender is started until its window is up (bl_android_started.py). */
++  static File startingFile(Context context) {
++    return new File(context.getFilesDir(), "starting");
++  }
++
++  /** Extra arguments for Blender's command line. */
++  static File argsFile(Context context) {
++    return new File(context.getFilesDir(), "blender_args.txt");
++  }
++
++  private SharedPreferences prefs() {
++    return getSharedPreferences("start", MODE_PRIVATE);
++  }
++
++  @Override
++  protected void onCreate(Bundle state) {
++    super.onCreate(state);
++    ScrollView scroll = new ScrollView(this);
++    scroll.setBackgroundColor(0xff181818);
++    scroll.setFillViewport(true);
++    page = new LinearLayout(this);
++    page.setOrientation(LinearLayout.VERTICAL);
++    page.setGravity(Gravity.CENTER);
++    page.setPadding(dp(32), dp(24), dp(32), dp(24));
++    scroll.addView(page, new ViewGroup.LayoutParams(
++        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++    setContentView(scroll);
++  }
++
++  /* Also after coming back from Android's settings. */
++  @Override
++  protected void onResume() {
++    super.onResume();
++    next();
++  }
++
++  private void next() {
++    if (started || unpacking) {
++      return;
++    }
++    if (!vulkanAccepted && !getPackageManager().hasSystemFeature(
++                               PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1))
++    {
++      show("Blender may not run on this device",
++           "Blender draws with Vulkan 1.1, and this device's graphics chip doesn't have it.");
++      button("Try anyway", () -> {
++        vulkanAccepted = true;
++        next();
++      });
++      button("Close", this::finish);
++      return;
++    }
++    if (!BlenderRuntime.isReady(this)) {
++      unpack();
++      return;
++    }
++    if (!failureSeen && !BlenderActivity.running && startingFile(this).exists()) {
++      failed();
++      return;
++    }
++    if (!Environment.isExternalStorageManager() && !prefs().getBoolean("noFiles", false)) {
++      askForFiles();
++      return;
++    }
++    start();
++  }
++
++  private void unpack() {
++    unpacking = true;
++    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++    show("Getting Blender ready", "Only after installing or updating.");
++    ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
++    bar.setMax(100);
++    LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(280), dp(24));
++    size.topMargin = dp(24);
++    page.addView(bar, size);
++    Context app = getApplicationContext();
++    new Thread(() -> {
++      Exception problem = null;
++      try {
++        BlenderRuntime.install(app, (percent) -> runOnUiThread(() -> bar.setProgress(percent)));
++      }
++      catch (Exception ex) {
++        Log.e(TAG, "cannot unpack", ex);
++        problem = ex;
++      }
++      final Exception result = problem;
++      runOnUiThread(() -> {
++        unpacking = false;
++        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++        if (isDestroyed()) {
++          return;
++        }
++        if (result == null) {
++          /* (a start that failed was the old version's) */
++          startingFile(app).delete();
++          next();
++          return;
++        }
++        boolean full = getFilesDir().getUsableSpace() < 300L * 1024 * 1024;
++        show(full ? "Not enough free space" : "Blender couldn't be unpacked",
++             full ? "Free up about 1 GB on this device, then try again." :
++                    String.valueOf(result.getMessage()));
++        button("Try again", this::next);
++      });
++    }, "unpack").start();
++  }
++
++  private void askForFiles() {
++    show("Your files",
++         "To open and save .blend files, textures and renders in your own folders, Blender needs "
++             + "Android's \"all files\" switch.");
++    button(askedForFiles ? "Open the switch again" : "Continue", () -> {
++      askedForFiles = true;
++      try {
++        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
++                                 Uri.parse("package:" + getPackageName())));
++      }
++      catch (Exception ex) {
++        /* Some devices only have the list of all apps. */
++        try {
++          startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
++        }
++        catch (Exception none) {
++          skipFiles();
++        }
++      }
++    });
++    button("Not now", this::skipFiles);
++  }
++
++  private void skipFiles() {
++    prefs().edit().putBoolean("noFiles", true).apply();
++    next();
++  }
++
++  private void failed() {
++    show("Blender closed while starting",
++         "Safe mode goes around problems in some graphics chips. It is a little slower.");
++    boolean safe = argsFile(this).exists();
++    button(safe ? "Try without safe mode" : "Start in safe mode", () -> {
++      if (safe) {
++        argsFile(this).delete();
++      }
++      else {
++        try (OutputStream os = new FileOutputStream(argsFile(this))) {
++          os.write("--debug-gpu-force-workarounds".getBytes(StandardCharsets.UTF_8));
++        }
++        catch (IOException ex) {
++          Log.w(TAG, "cannot write " + argsFile(this), ex);
++        }
++      }
++      failureSeen = true;
++      next();
++    });
++    button("Try again", () -> {
++      failureSeen = true;
++      next();
++    });
++    button("Send the error to someone", () -> {
++      String log = lastLog();
++      Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
++      send.putExtra(Intent.EXTRA_SUBJECT, "Blender for Android");
++      send.putExtra(Intent.EXTRA_TEXT,
++                    android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", "
++                        + android.os.Build.SOC_MODEL + ", Android "
++                        + android.os.Build.VERSION.RELEASE + "\n"
++                        + log.substring(Math.max(0, log.length() - 60000)));
++      startActivity(Intent.createChooser(send, null));
++    });
++  }
++
++  /** What this app wrote to Android's log, the start that failed included. */
++  private static String lastLog() {
++    try {
++      Process logcat = new ProcessBuilder("logcat", "-d", "-t", "1500").redirectErrorStream(true).start();
++      logcat.getOutputStream().close();
++      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
++      byte[] buffer = new byte[8192];
++      int n;
++      while ((n = logcat.getInputStream().read(buffer)) > 0) {
++        out.write(buffer, 0, n);
++      }
++      return new String(out.toByteArray(), StandardCharsets.UTF_8);
++    }
++    catch (IOException ex) {
++      return String.valueOf(ex);
++    }
++  }
++
++  private void start() {
++    started = true;
++    /* The .blend this was opened with goes along, with the permission to read it. */
++    Intent intent = new Intent(getIntent());
++    intent.setClass(this, BlenderActivity.class);
++    intent.setPackage(null);
++    intent.setFlags(getIntent().getData() != null ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0);
++    startActivity(intent);
++    finish();
++    overridePendingTransition(0, 0);
++  }
++
++  /* -------------------------------------------------------------------- */
++
++  private int dp(int value) {
++    return Math.round(value * getResources().getDisplayMetrics().density);
++  }
++
++  private void show(String title, String text) {
++    page.removeAllViews();
++    text(title, 22);
++    text(text, 16);
++  }
++
++  private void text(String text, int size) {
++    TextView view = new TextView(this);
++    view.setText(text);
++    view.setTextSize(size);
++    view.setTextColor(size > 20 ? 0xffffffff : 0xffc8c8c8);
++    view.setGravity(Gravity.CENTER);
++    view.setMaxWidth(dp(480));
++    LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(
++        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++    at.bottomMargin = dp(8);
++    page.addView(view, at);
++  }
++
++  private void button(String text, Runnable action) {
++    Button view = new Button(this);
++    view.setText(text);
++    view.setAllCaps(false);
++    view.setTextSize(16);
++    view.setOnClickListener((View v) -> action.run());
++    LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(
++        dp(280), ViewGroup.LayoutParams.WRAP_CONTENT);
++    at.topMargin = dp(8);
++    page.addView(view, at);
++  }
++}
+diff --git a/scripts/startup/bl_android_started.py b/scripts/startup/bl_android_started.py
+new file mode 100644
+index 00000000..e71709ba
+--- /dev/null
++++ b/scripts/startup/bl_android_started.py
+@@ -0,0 +1,28 @@
++# SPDX-FileCopyrightText: 2026 MCOS
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++"""Tells StartActivity that Blender's window came up, by removing the file it left."""
++
++import os
++
++import bpy
++
++
++def _started():
++    path = os.environ.get("BLENDER_ANDROID_STARTING_FILE")
++    if path:
++        try:
++            os.remove(path)
++        except OSError:
++            pass
++        print("bl_android_started: the window is up")
++
++
++def register():
++    # (timers only run once the main loop does)
++    if os.environ.get("BLENDER_ANDROID_STARTING_FILE") and not bpy.app.background:
++        bpy.app.timers.register(_started, first_interval=2.0, persistent=True)
++
++
++def unregister():
++    pass
+diff --git a/source/blender/editors/io/io_ops.cc b/source/blender/editors/io/io_ops.cc
+index 33d5fb27..2d61faba 100644
+--- a/source/blender/editors/io/io_ops.cc
++++ b/source/blender/editors/io/io_ops.cc
+@@ -16,6 +16,9 @@
+ 
+ #ifdef WITH_USD
+ #  include "io_usd.hh"
++#  ifdef __ANDROID__
++#    include "usd.hh"
++#  endif
+ #endif
+ 
+ #ifdef WITH_IO_FBX
+@@ -47,6 +50,9 @@ void ED_operatortypes_io()
+   WM_operatortype_append(WM_OT_usd_import);
+   WM_operatortype_append(WM_OT_usd_export);
+   ed::io::usd_file_handler_add();
++#  ifdef __ANDROID__
++  io::usd::USD_register_plugins_android();
++#  endif
+ #endif
+ 
+ #ifdef WITH_IO_GREASE_PENCIL
+diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
+index 9219e763..4fe3a0c5 100644
+--- a/source/blender/gpu/vulkan/vk_backend.cc
++++ b/source/blender/gpu/vulkan/vk_backend.cc
+@@ -227,6 +227,25 @@ static Vector<StringRefNull> missing_capabilities_get(VkPhysicalDevice vk_physic
+   if (!extensions.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+     missing_capabilities.append(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+   }
++#ifdef __ANDROID__
++  /* A driver can report a feature that its functions can't be loaded for: without the extension
++   * they have to come with Vulkan 1.2, which Android's own loader has to know as well. */
++  uint32_t loader_api_version = VK_API_VERSION_1_0;
++  if (vkEnumerateInstanceVersion) {
++    vkEnumerateInstanceVersion(&loader_api_version);
++  }
++  VkPhysicalDeviceProperties properties = {};
++  vkGetPhysicalDeviceProperties(vk_physical_device, &properties);
++  if (std::min(loader_api_version, properties.apiVersion) < VK_API_VERSION_1_2) {
++    for (const char *name : {VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
++                             VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME})
++    {
++      if (!extensions.contains(name)) {
++        missing_capabilities.append(name);
++      }
++    }
++  }
++#endif
+   /* VK_KHR_dynamic_rendering (core in Vulkan 1.3) is not required: when absent the
+    * backend falls back to classic render passes. Provoking vertex and separate
+    * depth/stencil layouts are likewise optional. */
+@@ -642,6 +661,13 @@ void VKBackend::detect_workarounds(VKDevice &device)
+   VKWorkarounds workarounds;
+   VKExtensions extensions;
+ 
++  /* Having it is not enough: with a new driver under an older Android, the device has it in core
++   * without advertising the extension, but the system's Vulkan loader doesn't know the functions. */
++  const bool has_dynamic_rendering =
++      (device.supports_extension(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
++       device.physical_device_properties_get().apiVersion >= VK_API_VERSION_1_3) &&
++      device.functions.vkCmdBeginRendering && device.functions.vkCmdEndRendering;
++
+   if (G.debug & G_DEBUG_GPU_FORCE_WORKAROUNDS) {
+     CLOG_WARN(&LOG, "Forcing workarounds and disabling features and extensions");
+ 
+@@ -650,7 +676,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+     workarounds.static_viewport_scissor = true;
+     extensions.shader_viewport_index_layer = false;
+     extensions.fragment_shader_barycentric = false;
+-    extensions.dynamic_rendering = true;
++    extensions.dynamic_rendering = has_dynamic_rendering;
+     extensions.dynamic_rendering_local_read = false;
+     extensions.dynamic_rendering_unused_attachments = false;
+     extensions.pageable_device_local_memory = false;
+@@ -693,9 +719,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+    * support it best. Vulkan 1.1 mobile GPUs (Adreno 642L) have neither and keep
+    * using the render-pass fallback. Must stay in lock-step with the feature
+    * GHOST_ContextVK actually enables at device creation. */
+-  extensions.dynamic_rendering =
+-      device.supports_extension(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
+-      device.physical_device_properties_get().apiVersion >= VK_API_VERSION_1_3;
++  extensions.dynamic_rendering = has_dynamic_rendering;
+   /* The feature has to be enabled on the device, which being core in Vulkan 1.2 or having the
+    * extension present does not imply. Read back what was actually enabled. */
+   extensions.separate_depth_stencil_layouts =
+diff --git a/source/blender/gpu/vulkan/vk_device.cc b/source/blender/gpu/vulkan/vk_device.cc
+index 3f026fcc..9e394efc 100644
+--- a/source/blender/gpu/vulkan/vk_device.cc
++++ b/source/blender/gpu/vulkan/vk_device.cc
+@@ -180,10 +180,15 @@ void VKDevice::init(GHOST_IContext *ghost_context)
+ 
+   /* On Vulkan 1.1 devices, functions promoted to 1.2/1.3 core are only available
+    * under their *KHR names (via the enabled extension). The rest of the backend
+-   * calls the core names, so alias any null core pointer to its KHR twin. */
++   * calls the core names, so alias any null core pointer to its KHR twin.
++   * The other way around, a driver that has them in core may not offer the extension, and
++   * then only the core names are available. Some of the calls use the KHR names. */
+ #define VK_ALIAS_CORE_KHR(fn) \
+   if (functions.fn == nullptr) { \
+     functions.fn = functions.fn##KHR; \
++  } \
++  else if (functions.fn##KHR == nullptr) { \
++    functions.fn##KHR = functions.fn; \
+   }
+   VK_ALIAS_CORE_KHR(vkGetSemaphoreCounterValue);
+   VK_ALIAS_CORE_KHR(vkWaitSemaphores);
+@@ -290,8 +295,10 @@ void VKDevice::init_physical_device_features()
+ 
+   features.pNext = &vk_physical_device_vulkan_11_features_;
+   vk_physical_device_vulkan_11_features_.pNext = &vk_physical_device_vulkan_12_features_;
+-  vk_physical_device_vulkan_12_features_.pNext =
+-      &vk_physical_device_acceleration_structure_features_;
++  if (supports_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)) {
++    vk_physical_device_vulkan_12_features_.pNext =
++        &vk_physical_device_acceleration_structure_features_;
++  }
+ 
+   vkGetPhysicalDeviceFeatures2(vk_physical_device_, &features);
+   vk_physical_device_features_ = features.features;
+diff --git a/source/blender/io/usd/intern/usd_utils.cc b/source/blender/io/usd/intern/usd_utils.cc
+index bcd4638b..7c194d5d 100644
+--- a/source/blender/io/usd/intern/usd_utils.cc
++++ b/source/blender/io/usd/intern/usd_utils.cc
+@@ -4,6 +4,15 @@
+ 
+ #include "usd_utils.hh"
+ 
++#ifdef __ANDROID__
++#  include "usd.hh"
++
++#  include "BLI_fileops.hh"
++#  include "BLI_path_utils.hh" /* `BLI_getenv` too. */
++
++#  include <pxr/base/plug/registry.h>
++#endif
++
+ #include "BLI_array.hh"
+ #include "BLI_string_ref.hh"
+ #include "BLI_string_utf8.hh"
+@@ -117,4 +126,19 @@ pxr::SdfPath get_unique_path(pxr::UsdStageRefPtr stage, const std::string &path)
+   return pxr::SdfPath(unique_path);
+ }
+ 
++#ifdef __ANDROID__
++void USD_register_plugins_android()
++{
++  const char *extract_dir = BLI_getenv("BLENDER_ANDROID_EXTRACT_DIR");
++  if (extract_dir == nullptr) {
++    return;
++  }
++  /* (the slash at the end makes USD read the folder's `plugInfo.json`) */
++  const std::string dir = std::string(extract_dir) + "/lib/usd/";
++  if (BLI_is_dir(dir.c_str())) {
++    pxr::PlugRegistry::GetInstance().RegisterPlugins(dir);
++  }
++}
++#endif
++
+ }  // namespace blender::io::usd
+diff --git a/source/blender/io/usd/usd.hh b/source/blender/io/usd/usd.hh
+index d6f7f329..03619b8f 100644
+--- a/source/blender/io/usd/usd.hh
++++ b/source/blender/io/usd/usd.hh
+@@ -273,6 +273,14 @@ void USD_path_abs(char *path, const char *basepath, bool for_import);
+ 
+ double get_meters_per_unit(const USDExportParams &params);
+ 
++#ifdef __ANDROID__
++/**
++ * Tells USD where its schemas and file formats are described. It looks next to its own library,
++ * where Android apps can only have libraries, and aborts when it finds none.
++ */
++void USD_register_plugins_android();
++#endif
++
+ };  // namespace io::usd
+ 
+ }  // namespace blender
+diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
+index 74b2e4d4..58cecaff 100644
+--- a/source/blender/windowmanager/intern/wm_init_exit.cc
++++ b/source/blender/windowmanager/intern/wm_init_exit.cc
+@@ -11,6 +11,9 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#ifdef __ANDROID__
++#  include <unistd.h>
++#endif
+ 
+ #include "MEM_guardedalloc.h"
+ 
+@@ -24,7 +27,7 @@
+ #include "BLI_fileops.hh"
+ #include "BLI_listbase.hh"
+ #include "BLI_memory_cache.hh"
+-#include "BLI_path_utils.hh"
++#include "BLI_path_utils.hh" /* `BLI_getenv` too. */
+ #include "BLI_string.hh"
+ #include "BLI_task_c.hh"
+ #include "BLI_threads.hh"
+@@ -113,7 +116,7 @@
+ 
+ #include "GPU_context.hh"
+ 
+-#ifdef WITH_GHOST_ANDROID
++#ifdef __ANDROID__ /* (for the log people can send after a start that failed) */
+ #  define WM_ANDROID_BOOT_LOG(stage) \
+     do { \
+       fprintf(stderr, "[BlenderAndroid] WM_init: %s\n", stage); \
+@@ -162,7 +165,27 @@ static bool gpu_is_init = false;
+ 
+ void WM_init_gpu_backend()
+ {
++#ifdef __ANDROID__
++  /* There is no other backend to go on with: say so instead of crashing at the first window. */
++  if (!GPU_backend_type_selection_detect() && !G.background) {
++    if (GHOST_ISystem *ghost_system = GHOST_ISystem::getSystem()) {
++      ghost_system->showMessageBox(
++          "Blender can't run on this device",
++          "The graphics chip, or its driver, is missing something that Blender needs. "
++          "If there is an Android update for this device, it may bring a newer driver.",
++          "",
++          "",
++          "",
++          GHOST_DialogError);
++    }
++    if (const char *starting = BLI_getenv("BLENDER_ANDROID_STARTING_FILE")) {
++      BLI_delete(starting, false, false); /* (safe mode can't help here) */
++    }
++    _exit(EXIT_SUCCESS);
++  }
++#else
+   GPU_backend_type_selection_detect();
++#endif
+ }
+ 
+ void WM_init_gpu_offscreen()
+diff --git a/source/creator/creator_signals.cc b/source/creator/creator_signals.cc
+index 0c3cb383..c3a13027 100644
+--- a/source/creator/creator_signals.cc
++++ b/source/creator/creator_signals.cc
+@@ -49,6 +49,14 @@
+ 
+ #  include <csignal>
+ 
++#  ifdef __ANDROID__
++#    include <android/log.h>
++#    include <cstdint>
++#    include <cstring>
++#    include <dlfcn.h>
++#    include <ucontext.h>
++#  endif
++
+ #  ifdef WITH_PYTHON
+ #    include "BPY_extern_python.hh" /* #BPY_python_backtrace. */
+ #  endif
+@@ -231,13 +239,72 @@ static void sig_handle_abort(int /*signum*/)
+   BKE_tempdir_session_purge();
+ }
+ 
++#  if defined(__ANDROID__) && defined(__aarch64__)
++static struct sigaction android_previous_segv, android_previous_abort;
++
++static void log_code_address_android(const int depth, const uintptr_t address)
++{
++  Dl_info info = {};
++  if (address != 0 && dladdr(reinterpret_cast<void *>(address), &info) && info.dli_fname) {
++    const char *name = strrchr(info.dli_fname, '/');
++    __android_log_print(ANDROID_LOG_ERROR,
++                        "blender",
++                        "crash #%d %s +0x%zx %s",
++                        depth,
++                        name ? name + 1 : info.dli_fname,
++                        size_t(address - reinterpret_cast<uintptr_t>(info.dli_fbase)),
++                        info.dli_sname ? info.dli_sname : "");
++  }
++  else {
++    __android_log_print(ANDROID_LOG_ERROR, "blender", "crash #%d 0x%zx", depth, size_t(address));
++  }
++}
++
++/**
++ * Logs the calls that led to the crash. Only uses registers and the chain of frame pointers, so it
++ * works after a jump to nowhere too. Crashing in here goes straight to the previous handler.
++ */
++static void sig_log_crash_android(int signum, siginfo_t *info, void *context)
++{
++  sigaction(SIGSEGV, &android_previous_segv, nullptr);
++  sigaction(SIGABRT, &android_previous_abort, nullptr);
++  const mcontext_t &registers = static_cast<const ucontext_t *>(context)->uc_mcontext;
++  __android_log_print(ANDROID_LOG_ERROR,
++                      "blender",
++                      "crash (signal %d) at address 0x%zx, calls:",
++                      signum,
++                      size_t(reinterpret_cast<uintptr_t>(info->si_addr)));
++  log_code_address_android(0, registers.pc);
++  log_code_address_android(1, registers.regs[30]);
++  uintptr_t frame = registers.regs[29];
++  uintptr_t previous = registers.sp;
++  for (int depth = 2; depth < 32; depth++) {
++    if (frame < previous || frame - previous > 1024 * 1024 || frame % 8 != 0) {
++      break;
++    }
++    const uintptr_t *link = reinterpret_cast<const uintptr_t *>(frame);
++    log_code_address_android(depth, link[1]);
++    previous = frame + 16;
++    frame = link[0];
++  }
++  /* Returning from a bad memory access crashes again, this time in the previous handler. */
++  if (signum == SIGABRT) {
++    raise(signum);
++  }
++}
++#  endif
++
+ void main_signal_setup()
+ {
+   if (app_state.signal.use_crash_handler) {
+ #  ifdef WIN32
+     SetUnhandledExceptionFilter(windows_exception_handler);
+-#  elif defined(__ANDROID__)
+-    /* Let debuggerd produce a native backtrace/tombstone on Android. */
++#  elif defined(__ANDROID__) && defined(__aarch64__)
++    /* Log where it went wrong, then let debuggerd produce a tombstone (which others can't read). */
++    struct sigaction action = {};
++    action.sa_sigaction = sig_log_crash_android;
++    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
++    sigaction(SIGSEGV, &action, &android_previous_segv);
+ #  else
+     /* After parsing arguments. */
+     signal(SIGSEGV, sig_handle_crash_fn);
+@@ -253,6 +320,14 @@ void main_signal_setup()
+   if (app_state.signal.use_abort_handler) {
+     signal(SIGABRT, sig_handle_abort);
+   }
++#  if defined(__ANDROID__) && defined(__aarch64__)
++  if (app_state.signal.use_crash_handler) {
++    struct sigaction action = {};
++    action.sa_sigaction = sig_log_crash_android;
++    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
++    sigaction(SIGABRT, &action, &android_previous_abort);
++  }
++#  endif
+ }
+ 
+ void main_signal_setup_background()

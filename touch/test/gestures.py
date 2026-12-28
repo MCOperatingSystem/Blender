@@ -23,8 +23,10 @@ failed = []
 
 
 def state():
+    """What Blender last reported, and how many reports there were."""
     with open(state_file) as f:
-        return json.load(f)
+        now = json.load(f)
+    return now.pop("reports"), now
 
 
 def do(*lines):
@@ -32,13 +34,16 @@ def do(*lines):
     hand.stdin.write("\n".join(lines) + "\n")
     hand.stdin.flush()
     time.sleep(sum(int(l.split()[1]) for l in lines if l.startswith("s ")) / 1000 + 0.5)
-    before = None
-    for _ in range(40):
-        now = state()
-        if now == before:
-            return now
-        before = now
+    # Still means that new reports say the same. An old report says the same too while Blender is
+    # busy (it prepares its drawing at the first click), and then the fingers haven't reached it yet.
+    count, before = state()
+    for _ in range(100):
         time.sleep(0.4)
+        new, now = state()
+        if new >= count + 3:
+            if now == before:
+                break
+            count, before = new, now
     return now
 
 

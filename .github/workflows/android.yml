@@ -1,0 +1,142 @@
+# Blender for phones and tablets, built from source (android/README.md).
+name: Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      # (the key every MCOS app for Android is signed with, so MCOS Updater can update it)
+      - uses: actions/checkout@v4
+        with:
+          repository: Kinggregv2/MCOS-store
+          sparse-checkout: android/release-key.jks
+          sparse-checkout-cone-mode: false
+          path: store
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - name: Tools and room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL /opt/ghc /usr/local/.ghcup
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-14 g++-14 ninja-build cmake ccache git-lfs patchelf zip unzip >/dev/null
+          df -h /
+          echo "CCACHE_DIR=$HOME/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=4G" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/ccache
+          key: android-ccache-${{ github.run_id }}
+          restore-keys: android-ccache-
+      - name: Build
+        run: android/build.sh "$HOME/work-blender" store/android/release-key.jks
+      - if: always()
+        run: ccache -s
+      # (also after a failure: the next try goes on from there)
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/ccache
+          key: android-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-android
+          path: |
+            out/*.apk
+            out/functions.txt.gz
+          compression-level: 0
+          retention-days: 14
+
+  # The emulated phone is x86 and translates the ARM app; its graphics chip is the processor.
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 35, gpu: lavapipe, blender: runs}  # (the emulated Android 13 cannot run ARM apps)
+          - {api: 34, gpu: lavapipe, blender: runs}
+          # Blender has to say that it can't run: SwiftShader has no geometry shaders, and the emulated
+          # Android 12 has no timeline semaphores (real phones with it do).
+          - {api: 34, gpu: swiftshader_indirect, blender: cant}
+          - {api: 31, gpu: lavapipe, blender: cant}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: blender-android
+          path: out
+      - name: Let the emulator use the processor's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          cores: 4
+          ram-size: 8192M
+          disk-size: 8G
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          script: bash android/test/try.sh out/*.apk ${{ matrix.blender }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens-${{ matrix.api }}-${{ matrix.gpu }}
+          path: screens
+          if-no-files-found: ignore
+
+  # A new number in version.txt becomes the release android-v<number>. The MCOS Store and Updater read
+  # the repository's latest release, the desktop one, so the app goes there too (release.yml carries it on).
+  release:
+    needs: [build, test]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: blender-android
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v=$(cat android/version.txt) tag=android-v$v apk=blender-android-$v.apk
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is out already."; exit 0; fi
+          read -r _ commit < <(grep -v '^#' android/base.txt | xargs)
+          cat > notes.md <<NOTES
+          Blender for phones and tablets: Android 12 or newer, 64-bit ARM, Vulkan 1.1.
+
+          Built from the community port [simfeo/blender](https://github.com/simfeo/blender/tree/$commit) with [our changes](https://github.com/$GH_REPO/tree/$GITHUB_SHA/android). Blender is free software under the GNU GPL.
+          NOTES
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          gh release create "$tag" "out/$apk" --latest=false --title "Blender for Android $v" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release upload "$latest" "out/$apk" --clobber
+          gh release view "$latest" --json assets --jq '.assets[].name' | grep '^blender-android-' | grep -vxF "$apk" |
+            while read -r old; do gh release delete-asset "$latest" "$old" --yes; done

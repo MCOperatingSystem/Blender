@@ -152,4 +152,7 @@ jobs:
           The package is called \`blender-official\` and takes the place of the system's own \`blender\` package. Blender is free software under the GNU GPL; its source code is at https://projects.blender.org/blender/blender (tag v$v).
           NOTES
           sed -i 's/^          //' notes.md
+          # (the Android app has releases of its own; the Store and MCOS Updater look for it in the latest one)
+          android=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name | startswith("android-v"))][0].tag_name // ""')
+          [ -z "$android" ] || gh release download "$android" --repo "$GITHUB_REPOSITORY" --pattern 'blender-android-*.apk' --dir out
           gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --latest --title "Blender $v" --notes-file notes.md --target "$GITHUB_SHA"
