@@ -37,7 +37,12 @@ finish() {
   else cat screens/blender.txt; fi | cut -c1-300
   grep "blender : crash" screens/logcat.txt | python3 "$here/crash.py" "$(dirname "$apk")/functions.txt.gz"
   echo "--- graphics calls this emulated phone doesn't have"
-  grep -o "vkGetDeviceProcAddr: .*" screens/logcat.txt | sort -u | cut -d' ' -f2 | tr '\n' ' ' | cut -c1-6000; echo
+  grep -o "vkGetDeviceProcAddr: .*" screens/logcat.txt | sort -u | cut -d' ' -f2 | tr '\n' ' ' | cut -c1-16000; echo
+  for f in $(sh_ ls /data/anr | head -3); do # (when Blender didn't react: what its screen waited for, and Blender itself)
+    sh_ cat "/data/anr/$f" > "screens/$f.txt"; echo "--- didn't react: $f"
+    grep -m1 "^Subject" "screens/$f.txt"
+    for t in main SDLThread; do grep -m3 -A32 "^\"$t" "screens/$f.txt" | cut -c1-200; done
+  done
   grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
   grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|F libc" screens/logcat.txt | cut -c1-240 | tail -80
 }
@@ -49,7 +54,7 @@ for _ in $(seq 20); do
 done
 sh_ "ls /vendor/lib64/hw/vulkan*; getprop | grep -E 'hardware.(vulkan|egl)|gfxstream'"
 sh_ getprop ro.product.cpu.abilist; sh_ getprop ro.build.version.release; sh_ cmd gpu vkjson 2>/dev/null | grep -m3 -E '"(deviceName|apiVersion|driverVersion)"'
-sh_ settings put global hide_error_dialogs 1 >/dev/null
+echo "the graphics chip's extensions: $(sh_ cmd gpu vkjson 2>/dev/null | grep -oE 'VK_(KHR|EXT)_[a-z0-9_]+' | sort -u | tr '\n' ' ')"
 sh_ settings put secure immersive_mode_confirmations confirmed >/dev/null
 timeout 600 adb install -r "$apk" || { bad install; exit 1; }
 adb logcat -c
@@ -84,6 +89,7 @@ if [ "${2:-}" = swiftshader_indirect ]; then # (a graphics chip that Blender can
 fi
 for i in $(seq 120); do
   sleep 10
+  sh_ dumpsys window | grep -q "Application Not Responding: $id" && { echo "didn't react for five seconds (at $((i * 10)) s)"; tap Wait; }
   [ "$i" = 3 ] && shot 2-started
   [ "$i" = 12 ] && busy
   [ "$i" = 40 ] && busy 40
