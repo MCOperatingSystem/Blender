@@ -909,6 +909,44 @@ index 00000000..e71709ba
 +
 +def unregister():
 +    pass
+diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
+index 9219e763..8dd5a082 100644
+--- a/source/blender/gpu/vulkan/vk_backend.cc
++++ b/source/blender/gpu/vulkan/vk_backend.cc
+@@ -642,6 +642,13 @@ void VKBackend::detect_workarounds(VKDevice &device)
+   VKWorkarounds workarounds;
+   VKExtensions extensions;
+ 
++  /* Having it is not enough: with a new driver under an older Android, the device has it in core
++   * without advertising the extension, but the system's Vulkan loader doesn't know the functions. */
++  const bool has_dynamic_rendering =
++      (device.supports_extension(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
++       device.physical_device_properties_get().apiVersion >= VK_API_VERSION_1_3) &&
++      device.functions.vkCmdBeginRendering && device.functions.vkCmdEndRendering;
++
+   if (G.debug & G_DEBUG_GPU_FORCE_WORKAROUNDS) {
+     CLOG_WARN(&LOG, "Forcing workarounds and disabling features and extensions");
+ 
+@@ -650,7 +657,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+     workarounds.static_viewport_scissor = true;
+     extensions.shader_viewport_index_layer = false;
+     extensions.fragment_shader_barycentric = false;
+-    extensions.dynamic_rendering = true;
++    extensions.dynamic_rendering = has_dynamic_rendering;
+     extensions.dynamic_rendering_local_read = false;
+     extensions.dynamic_rendering_unused_attachments = false;
+     extensions.pageable_device_local_memory = false;
+@@ -693,9 +700,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+    * support it best. Vulkan 1.1 mobile GPUs (Adreno 642L) have neither and keep
+    * using the render-pass fallback. Must stay in lock-step with the feature
+    * GHOST_ContextVK actually enables at device creation. */
+-  extensions.dynamic_rendering =
+-      device.supports_extension(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
+-      device.physical_device_properties_get().apiVersion >= VK_API_VERSION_1_3;
++  extensions.dynamic_rendering = has_dynamic_rendering;
+   /* The feature has to be enabled on the device, which being core in Vulkan 1.2 or having the
+    * extension present does not imply. Read back what was actually enabled. */
+   extensions.separate_depth_stencil_layouts =
 diff --git a/source/blender/gpu/vulkan/vk_device.cc b/source/blender/gpu/vulkan/vk_device.cc
 index 3f026fcc..f6f52221 100644
 --- a/source/blender/gpu/vulkan/vk_device.cc

@@ -7,7 +7,7 @@ files=/data/data/$id/files
 mkdir -p screens
 fail=0
 bad() { echo "FAILED: $*"; fail=1; }
-sh_() { timeout 60 adb shell "$@" | tr -d '\r'; }
+sh_() ( set -o pipefail; timeout 60 adb shell "$@" | tr -d '\r' ) # (ends the way the command did)
 shot() { timeout 60 adb exec-out screencap -p > "screens/$1.png" || true; }
 tap() { # the button with this text
   timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
@@ -35,6 +35,8 @@ finish() {
   if [ "$(wc -l < screens/blender.txt)" -gt 500 ]; then
     head -250 screens/blender.txt; echo ...; tail -250 screens/blender.txt
   else cat screens/blender.txt; fi | cut -c1-300
+  echo "--- graphics calls this emulated phone doesn't have"
+  grep -o "vkGetDeviceProcAddr: .*" screens/logcat.txt | sort -u | cut -d' ' -f2 | tr '\n' ' ' | cut -c1-6000; echo
   grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
   grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|F libc" screens/logcat.txt | cut -c1-240 | tail -80
 }
