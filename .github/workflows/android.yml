@@ -72,7 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 33, gpu: lavapipe, blender: runs}
+          - {api: 35, gpu: lavapipe, blender: runs}  # (the emulated Android 13 cannot run ARM apps)
           - {api: 34, gpu: lavapipe, blender: runs}
           # Blender has to say that it can't run: SwiftShader has no geometry shaders, and the emulated
           # Android 12 has no timeline semaphores (real phones with it do).
