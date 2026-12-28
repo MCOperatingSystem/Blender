@@ -71,7 +71,7 @@ index 77591e2a..56be007a 100644
      }
  }
 diff --git a/release/android/app/src/main/AndroidManifest.xml b/release/android/app/src/main/AndroidManifest.xml
-index 6ff150a0..409b317f 100644
+index 6ff150a0..9a9c8ecc 100644
 --- a/release/android/app/src/main/AndroidManifest.xml
 +++ b/release/android/app/src/main/AndroidManifest.xml
 @@ -35,13 +35,11 @@
@@ -92,19 +92,20 @@ index 6ff150a0..409b317f 100644
                    android:exported="true"
          >
              <intent-filter>
-@@ -74,6 +72,19 @@
+@@ -74,6 +72,20 @@
                  <data android:pathPattern=".*\\..*\\..*\\.blend"/>
              </intent-filter>
          </activity>
 +
 +        <!-- For a change missing from configChanges Android makes the screen anew, and SDL then ends Blender,
-+             unsaved work included. (mcc and mnc: the SIM card finds another network.) -->
++             unsaved work included. (assetsPaths: new colours after
++             a new wallpaper; mcc and mnc: the SIM card finds another network.) -->
 +        <activity android:name="org.blender.blender.BlenderActivity"
 +                  android:label="@string/app_name"
 +                  android:alwaysRetainTaskState="true"
 +                  android:launchMode="singleInstance"
 +                  android:screenOrientation="userLandscape"
-+                  android:configChanges="mcc|mnc|density|colorMode|touchscreen|layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
++                  android:configChanges="assetsPaths|mcc|mnc|density|colorMode|touchscreen|layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
 +                  android:preferMinimalPostProcessing="true"
 +                  android:exported="false"
 +        >
