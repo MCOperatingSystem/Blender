@@ -1,7 +1,6 @@
 """Runs inside Blender on the phone (blender_args.txt: --python). Does a bit of everything and
-writes what came out to FILES/check.json; keeps the 3D view's rotation in FILES/view.json, so the
+writes what came out to FILES/check.json (and usd.json, once usd.go is there); keeps the 3D view's rotation in FILES/view.json, so the
 test can see whether a finger turned it."""
-import faulthandler
 import json
 import os
 import sys
@@ -13,7 +12,6 @@ import bpy
 FILES = os.path.dirname(os.path.abspath(__file__))
 OUT = "/sdcard/Download/blender-check"
 results = {}
-faulthandler.enable()
 
 
 def step(name, what):
@@ -83,15 +81,24 @@ def main():
     step("save", save)
     step("glb", lambda: export(bpy.ops.export_scene.gltf, OUT + "/test.glb"))
     step("stl", lambda: export(bpy.ops.wm.stl_export, OUT + "/test.stl"))
-    step("usd", lambda: export(bpy.ops.wm.usd_export, OUT + "/test.usdc"))
     step("cycles", lambda: render("CYCLES"))
     step("eevee", lambda: render("BLENDER_EEVEE"))
-    with open(FILES + "/check.json", "w") as f:
-        json.dump(results, f)
+    write("check.json")
     bpy.app.timers.register(watch)
 
 
+def write(name):
+    with open(FILES + "/check.tmp", "w") as f:
+        json.dump(results, f)
+    os.replace(FILES + "/check.tmp", FILES + "/" + name)
+
+
 def watch():
+    if os.path.exists(FILES + "/usd.go"):  # (last, because it has closed Blender)
+        os.remove(FILES + "/usd.go")
+        results.clear()
+        step("usd", lambda: export(bpy.ops.wm.usd_export, OUT + "/test.usdc"))
+        write("usd.json")
     for area in bpy.context.window_manager.windows[0].screen.areas:
         if area.type == "VIEW_3D":
             view = area.spaces.active.region_3d

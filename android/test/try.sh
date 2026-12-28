@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tries the app on the Android that adb is connected to (as root).   try.sh APK GPU
+# Tries the app on the Android that adb is connected to (as root).   try.sh APK runs|cant
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 apk=$1 id=org.mcos.blender
@@ -75,7 +75,7 @@ sh_ mkdir -p "$files"
 adb push "$here/check.py" /data/local/tmp/check.py >/dev/null
 sh_ "cp /data/local/tmp/check.py $files/check.py; echo --log \"*\" --log-level info --python $files/check.py > $files/blender_args.txt; chown $owner:$owner $files $files/check.py $files/blender_args.txt; restorecon -R $files"
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
-if [ "${2:-}" = swiftshader_indirect ]; then # (a graphics chip that Blender can't use)
+if [ "${2:-}" = cant ]; then # (a graphics chip that Blender can't use)
   for _ in $(seq 20); do
     sleep 5; timeout 90 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
     sh_ cat /sdcard/ui.xml | grep -q "run on this device" && said=1 && break
@@ -100,12 +100,13 @@ for i in $(seq 120); do
   showing || { sleep 5; showing || { bad "Blender closed"; shot closed; exit 1; }; }
 done
 shot 3-blender
-sh_ cat "$files/check.json" | python3 -c '
+steps() { sh_ cat "$files/$1" | python3 -c '
 import json, sys
 steps = json.load(sys.stdin)
 for name, r in steps.items():
     print(name, "ok" if r["ok"] else "FAILED", r.get("value", r.get("error")), r.get("seconds", ""))
-sys.exit(not all(r["ok"] for r in steps.values()))' || bad "not everything works in Blender"
+sys.exit(not all(r["ok"] for r in steps.values()))' || bad "not everything works in Blender ($1)"; }
+steps check.json
 sh_ "test -e $files/starting" && bad "Blender doesn't say that it started"
 size=$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size#*x} h=${size%x*}  # (it lies on its side)
 sh_ input tap $((w * 35 / 100)) $((h / 2)); sleep 5  # (closes the splash screen)
@@ -118,4 +119,7 @@ import json, sys
 a, b = (json.loads(x)["turn"] for x in sys.argv[1:])
 sys.exit(max(abs(x - y) for x, y in zip(a, b)) < 0.01)' "$before" "$after" && echo "ok: one finger turns the view" || bad "one finger doesn't turn the view"
 shot 4-turned
+sh_ touch "$files/usd.go"
+for _ in $(seq 12); do sleep 5; sh_ "test -e $files/usd.json" && break; done
+steps usd.json
 exit $fail

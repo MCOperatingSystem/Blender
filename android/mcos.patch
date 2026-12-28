@@ -233,7 +233,7 @@ index 6ff150a0..9a9c8ecc 100644
  
  </manifest>
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 44dbbfa5..b15bceda 100644
+index 44dbbfa5..a8b81006 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 @@ -2,14 +2,13 @@ package org.blender.blender;
@@ -376,7 +376,7 @@ index 44dbbfa5..b15bceda 100644
      private void hideNavigationBar() {
          /* Use the same system UI flags as SDL, but keep the status bar visible. */
          View decorView = getWindow().getDecorView();
-@@ -301,13 +248,21 @@ public class BlenderActivity extends SDLActivity {
+@@ -301,13 +248,31 @@ public class BlenderActivity extends SDLActivity {
      @Override
      protected void onCreate(Bundle savedInstanceState) {
          try {
@@ -385,6 +385,16 @@ index 44dbbfa5..b15bceda 100644
 +            /* StartActivity has unpacked the files already, unless Android itself brought this screen back. */
 +            BlenderRuntime.install(this, null);
 +            File extractDir = BlenderRuntime.dir(this);
++
++            /* Add-ons look for Blender's libraries in here (glTF's compression). Android puts them
++             * elsewhere, in a new place after every update. */
++            File libraries = new File(extractDir, "lib");
++            libraries.delete();
++            try {
++                Os.symlink(getApplicationInfo().nativeLibraryDir, libraries.getAbsolutePath());
++            } catch (ErrnoException e) {
++                Log.w(LOG_TAG, "No link to the libraries", e);
++            }
 +
 +            /* There until bl_android_started.py removes it: StartActivity offers help when it stays. */
 +            File starting = StartActivity.startingFile(this);
@@ -400,7 +410,7 @@ index 44dbbfa5..b15bceda 100644
  
              /* User home and temp directories, emulated from Linux and fed via environment variables.
               * For now, give a custom sub-folder for $HOME, without which the user drops into the app
-@@ -315,12 +270,12 @@ public class BlenderActivity extends SDLActivity {
+@@ -315,12 +280,12 @@ public class BlenderActivity extends SDLActivity {
               * TODO: Replace with a proper Blender-side Android implementation. */
              File homeDir = new File(getFilesDir(), "home");
              homeDir.mkdir();
@@ -416,7 +426,7 @@ index 44dbbfa5..b15bceda 100644
              Log.i(LOG_TAG, "Render scale divisor: " + renderScaleDivisor);
          } catch (Exception e) {
              throw new RuntimeException("Failed to extract Blender runtime files", e);
-@@ -334,19 +289,27 @@ public class BlenderActivity extends SDLActivity {
+@@ -334,19 +299,27 @@ public class BlenderActivity extends SDLActivity {
          }
  
          super.onCreate(savedInstanceState);
@@ -910,10 +920,36 @@ index 00000000..e71709ba
 +def unregister():
 +    pass
 diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
-index 9219e763..8dd5a082 100644
+index 9219e763..4fe3a0c5 100644
 --- a/source/blender/gpu/vulkan/vk_backend.cc
 +++ b/source/blender/gpu/vulkan/vk_backend.cc
-@@ -642,6 +642,13 @@ void VKBackend::detect_workarounds(VKDevice &device)
+@@ -227,6 +227,25 @@ static Vector<StringRefNull> missing_capabilities_get(VkPhysicalDevice vk_physic
+   if (!extensions.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+     missing_capabilities.append(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+   }
++#ifdef __ANDROID__
++  /* A driver can report a feature that its functions can't be loaded for: without the extension
++   * they have to come with Vulkan 1.2, which Android's own loader has to know as well. */
++  uint32_t loader_api_version = VK_API_VERSION_1_0;
++  if (vkEnumerateInstanceVersion) {
++    vkEnumerateInstanceVersion(&loader_api_version);
++  }
++  VkPhysicalDeviceProperties properties = {};
++  vkGetPhysicalDeviceProperties(vk_physical_device, &properties);
++  if (std::min(loader_api_version, properties.apiVersion) < VK_API_VERSION_1_2) {
++    for (const char *name : {VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
++                             VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME})
++    {
++      if (!extensions.contains(name)) {
++        missing_capabilities.append(name);
++      }
++    }
++  }
++#endif
+   /* VK_KHR_dynamic_rendering (core in Vulkan 1.3) is not required: when absent the
+    * backend falls back to classic render passes. Provoking vertex and separate
+    * depth/stencil layouts are likewise optional. */
+@@ -642,6 +661,13 @@ void VKBackend::detect_workarounds(VKDevice &device)
    VKWorkarounds workarounds;
    VKExtensions extensions;
  
@@ -927,7 +963,7 @@ index 9219e763..8dd5a082 100644
    if (G.debug & G_DEBUG_GPU_FORCE_WORKAROUNDS) {
      CLOG_WARN(&LOG, "Forcing workarounds and disabling features and extensions");
  
-@@ -650,7 +657,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+@@ -650,7 +676,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
      workarounds.static_viewport_scissor = true;
      extensions.shader_viewport_index_layer = false;
      extensions.fragment_shader_barycentric = false;
@@ -936,7 +972,7 @@ index 9219e763..8dd5a082 100644
      extensions.dynamic_rendering_local_read = false;
      extensions.dynamic_rendering_unused_attachments = false;
      extensions.pageable_device_local_memory = false;
-@@ -693,9 +700,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
+@@ -693,9 +719,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
     * support it best. Vulkan 1.1 mobile GPUs (Adreno 642L) have neither and keep
     * using the render-pass fallback. Must stay in lock-step with the feature
     * GHOST_ContextVK actually enables at device creation. */
@@ -1042,7 +1078,7 @@ index 74b2e4d4..58cecaff 100644
  
  void WM_init_gpu_offscreen()
 diff --git a/source/creator/creator_signals.cc b/source/creator/creator_signals.cc
-index 0c3cb383..02174a66 100644
+index 0c3cb383..c3a13027 100644
 --- a/source/creator/creator_signals.cc
 +++ b/source/creator/creator_signals.cc
 @@ -49,6 +49,14 @@
@@ -1060,12 +1096,12 @@ index 0c3cb383..02174a66 100644
  #  ifdef WITH_PYTHON
  #    include "BPY_extern_python.hh" /* #BPY_python_backtrace. */
  #  endif
-@@ -231,13 +239,66 @@ static void sig_handle_abort(int /*signum*/)
+@@ -231,13 +239,72 @@ static void sig_handle_abort(int /*signum*/)
    BKE_tempdir_session_purge();
  }
  
 +#  if defined(__ANDROID__) && defined(__aarch64__)
-+static struct sigaction android_previous_segv;
++static struct sigaction android_previous_segv, android_previous_abort;
 +
 +static void log_code_address_android(const int depth, const uintptr_t address)
 +{
@@ -1074,10 +1110,11 @@ index 0c3cb383..02174a66 100644
 +    const char *name = strrchr(info.dli_fname, '/');
 +    __android_log_print(ANDROID_LOG_ERROR,
 +                        "blender",
-+                        "crash #%d %s +0x%zx",
++                        "crash #%d %s +0x%zx %s",
 +                        depth,
 +                        name ? name + 1 : info.dli_fname,
-+                        size_t(address - reinterpret_cast<uintptr_t>(info.dli_fbase)));
++                        size_t(address - reinterpret_cast<uintptr_t>(info.dli_fbase)),
++                        info.dli_sname ? info.dli_sname : "");
 +  }
 +  else {
 +    __android_log_print(ANDROID_LOG_ERROR, "blender", "crash #%d 0x%zx", depth, size_t(address));
@@ -1088,13 +1125,15 @@ index 0c3cb383..02174a66 100644
 + * Logs the calls that led to the crash. Only uses registers and the chain of frame pointers, so it
 + * works after a jump to nowhere too. Crashing in here goes straight to the previous handler.
 + */
-+static void sig_log_crash_android(int /*signum*/, siginfo_t *info, void *context)
++static void sig_log_crash_android(int signum, siginfo_t *info, void *context)
 +{
 +  sigaction(SIGSEGV, &android_previous_segv, nullptr);
++  sigaction(SIGABRT, &android_previous_abort, nullptr);
 +  const mcontext_t &registers = static_cast<const ucontext_t *>(context)->uc_mcontext;
 +  __android_log_print(ANDROID_LOG_ERROR,
 +                      "blender",
-+                      "crash at address 0x%zx, calls:",
++                      "crash (signal %d) at address 0x%zx, calls:",
++                      signum,
 +                      size_t(reinterpret_cast<uintptr_t>(info->si_addr)));
 +  log_code_address_android(0, registers.pc);
 +  log_code_address_android(1, registers.regs[30]);
@@ -1109,7 +1148,10 @@ index 0c3cb383..02174a66 100644
 +    previous = frame + 16;
 +    frame = link[0];
 +  }
-+  /* Returning crashes again, this time in the previous handler. */
++  /* Returning from a bad memory access crashes again, this time in the previous handler. */
++  if (signum == SIGABRT) {
++    raise(signum);
++  }
 +}
 +#  endif
 +
@@ -1129,3 +1171,18 @@ index 0c3cb383..02174a66 100644
  #  else
      /* After parsing arguments. */
      signal(SIGSEGV, sig_handle_crash_fn);
+@@ -253,6 +320,14 @@ void main_signal_setup()
+   if (app_state.signal.use_abort_handler) {
+     signal(SIGABRT, sig_handle_abort);
+   }
++#  if defined(__ANDROID__) && defined(__aarch64__)
++  if (app_state.signal.use_crash_handler) {
++    struct sigaction action = {};
++    action.sa_sigaction = sig_log_crash_android;
++    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
++    sigaction(SIGABRT, &action, &android_previous_abort);
++  }
++#  endif
+ }
+ 
+ void main_signal_setup_background()
