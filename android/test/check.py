@@ -1,6 +1,7 @@
 """Runs inside Blender on the phone (blender_args.txt: --python). Does a bit of everything and
 writes what came out to FILES/check.json; keeps the 3D view's rotation in FILES/view.json, so the
 test can see whether a finger turned it."""
+import faulthandler
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ import bpy
 FILES = os.path.dirname(os.path.abspath(__file__))
 OUT = "/sdcard/Download/blender-check"
 results = {}
+faulthandler.enable()
 
 
 def step(name, what):

@@ -111,10 +111,10 @@ index 6ff150a0..9ff4bb71 100644
  
  </manifest>
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 44dbbfa5..a5891f30 100644
+index 44dbbfa5..b15bceda 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -2,14 +2,12 @@ package org.blender.blender;
+@@ -2,14 +2,13 @@ package org.blender.blender;
  
  import android.app.ActivityManager;
  import android.content.Context;
@@ -126,10 +126,21 @@ index 44dbbfa5..a5891f30 100644
  import android.os.Bundle;
  import android.os.Environment;
 -import android.provider.Settings;
++import android.system.ErrnoException;
  import android.system.Os;
  import android.util.Log;
  import android.view.View;
-@@ -31,13 +29,14 @@ import org.libsdl.app.SDLSurface;
+@@ -23,7 +22,9 @@ import java.nio.file.Files;
+ import java.nio.file.StandardCopyOption;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ 
+ import org.libsdl.app.SDLActivity;
+ import org.libsdl.app.SDLSurface;
+@@ -31,13 +32,14 @@ import org.libsdl.app.SDLSurface;
  /**
   * Main Blender Activity, extending SDLActivity.
   *
@@ -146,7 +157,7 @@ index 44dbbfa5..a5891f30 100644
      @Override
      protected String[] getLibraries() {
          /* Add libblender.so (main Blender executable). */
-@@ -49,22 +48,17 @@ public class BlenderActivity extends SDLActivity {
+@@ -49,22 +51,17 @@ public class BlenderActivity extends SDLActivity {
  
      @Override
      protected String[] getArguments() {
@@ -179,7 +190,7 @@ index 44dbbfa5..a5891f30 100644
          }
  
          if (startupBlendFile != null) {
-@@ -207,23 +201,6 @@ public class BlenderActivity extends SDLActivity {
+@@ -207,23 +204,6 @@ public class BlenderActivity extends SDLActivity {
          return destination.getAbsolutePath();
      }
  
@@ -203,7 +214,7 @@ index 44dbbfa5..a5891f30 100644
      private static void deleteRecursive(File file) throws IOException {
          File[] children = file.listFiles();
          if (children != null) {
-@@ -236,39 +213,6 @@ public class BlenderActivity extends SDLActivity {
+@@ -236,39 +216,6 @@ public class BlenderActivity extends SDLActivity {
          }
      }
  
@@ -243,7 +254,7 @@ index 44dbbfa5..a5891f30 100644
      private void hideNavigationBar() {
          /* Use the same system UI flags as SDL, but keep the status bar visible. */
          View decorView = getWindow().getDecorView();
-@@ -301,7 +245,15 @@ public class BlenderActivity extends SDLActivity {
+@@ -301,13 +248,21 @@ public class BlenderActivity extends SDLActivity {
      @Override
      protected void onCreate(Bundle savedInstanceState) {
          try {
@@ -256,16 +267,39 @@ index 44dbbfa5..a5891f30 100644
 +            /* There until bl_android_started.py removes it: StartActivity offers help when it stays. */
 +            File starting = StartActivity.startingFile(this);
 +            starting.createNewFile();
-+            Os.setenv("BLENDER_ANDROID_STARTING_FILE", starting.getAbsolutePath(), true);
++            setenv("BLENDER_ANDROID_STARTING_FILE", starting.getAbsolutePath());
  
              /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
               * exposed by the NDK. Also allows defining its paths in less places. Temporary, shall be
-@@ -334,19 +286,11 @@ public class BlenderActivity extends SDLActivity {
+              * replaced by a NativeActivity property access, or direct access to the APK assets which
+              * would remove the need for extraction altogether. */
+-            Os.setenv("BLENDER_ANDROID_EXTRACT_DIR", extractDir.getAbsolutePath(), true);
++            setenv("BLENDER_ANDROID_EXTRACT_DIR", extractDir.getAbsolutePath());
+ 
+             /* User home and temp directories, emulated from Linux and fed via environment variables.
+              * For now, give a custom sub-folder for $HOME, without which the user drops into the app
+@@ -315,12 +270,12 @@ public class BlenderActivity extends SDLActivity {
+              * TODO: Replace with a proper Blender-side Android implementation. */
+             File homeDir = new File(getFilesDir(), "home");
+             homeDir.mkdir();
+-            Os.setenv("HOME", homeDir.getAbsolutePath(), true);
+-            Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
++            setenv("HOME", homeDir.getAbsolutePath());
++            setenv("TMPDIR", getCacheDir().getAbsolutePath());
+ 
+             /* GHOST scales its DPI hint by this so the UI keeps its physical size. */
+             renderScaleDivisor = computeRenderScaleDivisor();
+-            Os.setenv("BLENDER_ANDROID_RENDER_DIVISOR", Integer.toString(renderScaleDivisor), true);
++            setenv("BLENDER_ANDROID_RENDER_DIVISOR", Integer.toString(renderScaleDivisor));
+             Log.i(LOG_TAG, "Render scale divisor: " + renderScaleDivisor);
+         } catch (Exception e) {
+             throw new RuntimeException("Failed to extract Blender runtime files", e);
+@@ -334,19 +289,27 @@ public class BlenderActivity extends SDLActivity {
          }
  
          super.onCreate(savedInstanceState);
 -        requestAllFilesAccessIfNeeded();
-     }
+-    }
  
 -    private void requestAllFilesAccessIfNeeded() {
 -        if (Environment.isExternalStorageManager()) {
@@ -277,12 +311,28 @@ index 44dbbfa5..a5891f30 100644
 -        }
 -        catch (Exception e) {
 -            Log.w(LOG_TAG, "Failed to open the all-files access settings", e);
--        }
++        /* Blender itself only starts once this screen is showing, so this is in time. */
++        if (!mBrokenLibraries) {
++            for (Map.Entry<String, String> variable : environment.entrySet()) {
++                nativeSetenv(variable.getKey(), variable.getValue());
++            }
+         }
+     }
++
++    private final Map<String, String> environment = new LinkedHashMap<>();
++
++    /* Set twice: where Android translates ARM apps (x86 emulators, Chromebooks), Blender has a C library of its
++     * own that doesn't see what Os.setenv() sets, only what is set from native code. */
++    private void setenv(String name, String value) throws ErrnoException {
++        Os.setenv(name, value, true);
++        environment.put(name, value);
++    }
++
 +    @Override
 +    protected void onDestroy() {
 +        running = false;
 +        super.onDestroy();
-     }
++    }
  }
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
 new file mode 100644

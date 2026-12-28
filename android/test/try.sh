@@ -17,6 +17,7 @@ m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % re.
 if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1")
   [ -n "$at" ] && sh_ input tap $at
 }
+showing() { sh_ dumpsys activity activities | grep -q "ResumedActivity.*$id"; }
 finish() {
   timeout 60 adb logcat -d > screens/logcat.txt
   # (Blender's own log first; then what Android says about a crash)
@@ -54,7 +55,8 @@ for i in $(seq 120); do
   sleep 10
   [ "$i" = 3 ] && shot 2-started
   sh_ "test -e $files/check.json" && [ -n "$(sh_ "cat $files/view.json 2>/dev/null")" ] && break
-  [ -n "$(sh_ pidof "$id")" ] || { bad "Blender closed"; exit 1; }
+  # (its process can outlive its screen, so look at the screen; twice, in case adb was only slow)
+  showing || { sleep 5; showing || { bad "Blender closed"; shot closed; exit 1; }; }
 done
 shot 3-blender
 sh_ cat "$files/check.json" | python3 -c '
