@@ -99,3 +99,36 @@ jobs:
           name: android-screens-${{ matrix.api }}
           path: screens
           if-no-files-found: ignore
+
+  # A new number in version.txt becomes the release android-v<number>. The MCOS Store and Updater read
+  # the repository's latest release, the desktop one, so the app goes there too (release.yml carries it on).
+  release:
+    needs: [build, test]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: blender-android
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v=$(cat android/version.txt) tag=android-v$v apk=blender-android-$v.apk
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is out already."; exit 0; fi
+          read -r _ commit < <(grep -v '^#' android/base.txt | xargs)
+          cat > notes.md <<NOTES
+          Blender for phones and tablets: Android 12 or newer, 64-bit ARM, Vulkan 1.1.
+
+          Built from the community port [simfeo/blender](https://github.com/simfeo/blender/tree/$commit) with [our changes](https://github.com/$GH_REPO/tree/$GITHUB_SHA/android). Blender is free software under the GNU GPL.
+          NOTES
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          gh release create "$tag" "out/$apk" --latest=false --title "Blender for Android $v" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release upload "$latest" "out/$apk" --clobber
+          gh release view "$latest" --json assets --jq '.assets[].name' | grep '^blender-android-' | grep -vxF "$apk" |
+            while read -r old; do gh release delete-asset "$latest" "$old" --yes; done
