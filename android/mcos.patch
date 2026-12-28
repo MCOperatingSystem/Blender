@@ -28,6 +28,81 @@ index 24cf3a7b..6f9012ef 100644
  
  # ----------------------------------------------------------------------------
  # Android STL type (static/shared)
+diff --git a/intern/ghost/intern/GHOST_ContextVK.cc b/intern/ghost/intern/GHOST_ContextVK.cc
+index 9b0e4f24..343ab857 100644
+--- a/intern/ghost/intern/GHOST_ContextVK.cc
++++ b/intern/ghost/intern/GHOST_ContextVK.cc
+@@ -270,8 +270,16 @@ class GHOST_DeviceVK {
+     features_11.pNext = &features_timeline_semaphore;
+     features_timeline_semaphore.pNext = &features_buffer_device_address;
+     features_buffer_device_address.pNext = &features_separate_depth_stencil_layouts;
+-    features_separate_depth_stencil_layouts.pNext = &features_robustness2;
+-    features_robustness2.pNext = &features_acceleration_structure;
++    /* Only asked for when the device has them: the Android emulator's driver aborts otherwise. */
++    init_extensions();
++    void **next = &features_separate_depth_stencil_layouts.pNext;
++    if (extensions.is_supported(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) {
++      *next = &features_robustness2;
++      next = &features_robustness2.pNext;
++    }
++    if (extensions.is_supported(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)) {
++      *next = &features_acceleration_structure;
++    }
+ 
+     if (properties.properties.apiVersion >= VK_API_VERSION_1_2) {
+       features_12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+@@ -288,7 +296,6 @@ class GHOST_DeviceVK {
+     }
+ 
+     volk::vkGetPhysicalDeviceFeatures2(vk_physical_device, &features);
+-    init_extensions();
+   }
+ 
+   ~GHOST_DeviceVK()
+diff --git a/intern/ghost/intern/GHOST_SystemPathsUnix.cc b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
+index 6631af75..95757212 100644
+--- a/intern/ghost/intern/GHOST_SystemPathsUnix.cc
++++ b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
+@@ -122,6 +122,39 @@ static std::optional<std::string> user_special_dir_query(GHOST_TUserSpecialDirTy
+ {
+   const char *type_str;
+ 
++#ifdef __ANDROID__
++  /* There is no `xdg-user-dir`: the folders are in the storage that all apps share. Without the
++   * permission for it there are none (Blender then starts in its own folder). */
++  const char *shared = nullptr;
++  switch (type) {
++    case GHOST_kUserSpecialDirDesktop:
++      shared = "";
++      break;
++    case GHOST_kUserSpecialDirDocuments:
++      shared = "/Documents";
++      break;
++    case GHOST_kUserSpecialDirDownloads:
++      shared = "/Download";
++      break;
++    case GHOST_kUserSpecialDirMusic:
++      shared = "/Music";
++      break;
++    case GHOST_kUserSpecialDirPictures:
++      shared = "/Pictures";
++      break;
++    case GHOST_kUserSpecialDirVideos:
++      shared = "/Movies";
++      break;
++    default:
++      break;
++  }
++  if (shared) {
++    const char *storage = getenv("EXTERNAL_STORAGE");
++    const std::string path = std::string(storage ? storage : "/sdcard") + shared;
++    return (access(path.c_str(), R_OK | W_OK) == 0) ? std::optional(path) : std::nullopt;
++  }
++#endif
++
+   switch (type) {
+     case GHOST_kUserSpecialDirDesktop:
+       type_str = "DESKTOP";
 diff --git a/intern/ghost/intern/GHOST_SystemSDL.cc b/intern/ghost/intern/GHOST_SystemSDL.cc
 index 3ea95ca2..d32b150d 100644
 --- a/intern/ghost/intern/GHOST_SystemSDL.cc
@@ -834,6 +909,23 @@ index 00000000..e71709ba
 +
 +def unregister():
 +    pass
+diff --git a/source/blender/gpu/vulkan/vk_device.cc b/source/blender/gpu/vulkan/vk_device.cc
+index 3f026fcc..f6f52221 100644
+--- a/source/blender/gpu/vulkan/vk_device.cc
++++ b/source/blender/gpu/vulkan/vk_device.cc
+@@ -290,8 +290,10 @@ void VKDevice::init_physical_device_features()
+ 
+   features.pNext = &vk_physical_device_vulkan_11_features_;
+   vk_physical_device_vulkan_11_features_.pNext = &vk_physical_device_vulkan_12_features_;
+-  vk_physical_device_vulkan_12_features_.pNext =
+-      &vk_physical_device_acceleration_structure_features_;
++  if (supports_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)) {
++    vk_physical_device_vulkan_12_features_.pNext =
++        &vk_physical_device_acceleration_structure_features_;
++  }
+ 
+   vkGetPhysicalDeviceFeatures2(vk_physical_device_, &features);
+   vk_physical_device_features_ = features.features;
 diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
 index 74b2e4d4..58cecaff 100644
 --- a/source/blender/windowmanager/intern/wm_init_exit.cc

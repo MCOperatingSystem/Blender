@@ -72,7 +72,8 @@ if [ "${2:-}" = swiftshader_indirect ]; then # (a graphics chip that Blender can
     sh_ cat /sdcard/ui.xml | grep -q "run on this device" && said=1 && break
   done
   shot 2-unsupported
-  [ -n "${said:-}" ] && echo "ok: says that it can't run here" || bad "Blender doesn't say that it can't run here"
+  i=10
+  [ -n "${said:-}" ] && echo "ok: says that it can't run here" || { bad "Blender doesn't say that it can't run here"; busy; }
   tap OK; sleep 5; showing && bad "Blender stays open after that"
   sh_ "test -e $files/starting" && bad "offers safe mode next time"
   exit $fail
