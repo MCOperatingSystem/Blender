@@ -18,11 +18,17 @@ if m: a, b, c, d = map(int, m.groups()); print((a + c) // 2, (b + d) // 2)' "$1"
   [ -n "$at" ] && sh_ input tap $at
 }
 showing() { sh_ dumpsys activity activities | grep -q "ResumedActivity.*$id"; }
+busy() { # what Blender is doing, for when it takes too long
+  pid=$(sh_ pidof "$id"); echo "--- after $((i * 10)) seconds, threads by processor time"
+  sh_ top -H -b -n 1 -p "$pid" | head -25
+  sh_ debuggerd -b "$pid" > "screens/stacks-$i.txt"; grep -A14 -E 'sysTid=|^"' "screens/stacks-$i.txt" | cut -c1-200 | head -${1:-120}
+}
 finish() {
-  timeout 60 adb logcat -d > screens/logcat.txt
+  timeout 60 adb logcat -d -b main,system,crash,events > screens/logcat.txt
   # (Blender's own log first; then what Android says about a crash)
   grep -E " blender *:|bl_android" screens/logcat.txt | cut -c1-260 | (head -60; echo ...; tail -60)
-  grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|berberis|ndk_translation|libc  " screens/logcat.txt | cut -c1-240 | tail -80
+  grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
+  grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|berberis|ndk_translation|F libc" screens/logcat.txt | cut -c1-240 | tail -80
 }
 trap finish EXIT
 
@@ -49,11 +55,13 @@ sh_ appops set "$id" MANAGE_EXTERNAL_STORAGE allow
 owner=$(sh_ stat -c %u "/data/data/$id")
 sh_ mkdir -p "$files"
 adb push "$here/check.py" /data/local/tmp/check.py >/dev/null
-sh_ "cp /data/local/tmp/check.py $files/check.py; echo --python $files/check.py > $files/blender_args.txt; chown $owner:$owner $files $files/check.py $files/blender_args.txt; restorecon -R $files"
+sh_ "cp /data/local/tmp/check.py $files/check.py; echo --log \"*\" --log-level info --python $files/check.py > $files/blender_args.txt; chown $owner:$owner $files $files/check.py $files/blender_args.txt; restorecon -R $files"
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
 for i in $(seq 120); do
   sleep 10
   [ "$i" = 3 ] && shot 2-started
+  [ "$i" = 12 ] && busy
+  [ "$i" = 60 ] && busy 40
   sh_ "test -e $files/check.json" && [ -n "$(sh_ "cat $files/view.json 2>/dev/null")" ] && break
   # (its process can outlive its screen, so look at the screen; twice, in case adb was only slow)
   showing || { sleep 5; showing || { bad "Blender closed"; shot closed; exit 1; }; }
