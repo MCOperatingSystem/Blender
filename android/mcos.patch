@@ -1024,3 +1024,91 @@ index 74b2e4d4..58cecaff 100644
  }
  
  void WM_init_gpu_offscreen()
+diff --git a/source/creator/creator_signals.cc b/source/creator/creator_signals.cc
+index 0c3cb383..02174a66 100644
+--- a/source/creator/creator_signals.cc
++++ b/source/creator/creator_signals.cc
+@@ -49,6 +49,14 @@
+ 
+ #  include <csignal>
+ 
++#  ifdef __ANDROID__
++#    include <android/log.h>
++#    include <cstdint>
++#    include <cstring>
++#    include <dlfcn.h>
++#    include <ucontext.h>
++#  endif
++
+ #  ifdef WITH_PYTHON
+ #    include "BPY_extern_python.hh" /* #BPY_python_backtrace. */
+ #  endif
+@@ -231,13 +239,66 @@ static void sig_handle_abort(int /*signum*/)
+   BKE_tempdir_session_purge();
+ }
+ 
++#  if defined(__ANDROID__) && defined(__aarch64__)
++static struct sigaction android_previous_segv;
++
++static void log_code_address_android(const int depth, const uintptr_t address)
++{
++  Dl_info info = {};
++  if (address != 0 && dladdr(reinterpret_cast<void *>(address), &info) && info.dli_fname) {
++    const char *name = strrchr(info.dli_fname, '/');
++    __android_log_print(ANDROID_LOG_ERROR,
++                        "blender",
++                        "crash #%d %s +0x%zx",
++                        depth,
++                        name ? name + 1 : info.dli_fname,
++                        size_t(address - reinterpret_cast<uintptr_t>(info.dli_fbase)));
++  }
++  else {
++    __android_log_print(ANDROID_LOG_ERROR, "blender", "crash #%d 0x%zx", depth, size_t(address));
++  }
++}
++
++/**
++ * Logs the calls that led to the crash. Only uses registers and the chain of frame pointers, so it
++ * works after a jump to nowhere too. Crashing in here goes straight to the previous handler.
++ */
++static void sig_log_crash_android(int /*signum*/, siginfo_t *info, void *context)
++{
++  sigaction(SIGSEGV, &android_previous_segv, nullptr);
++  const mcontext_t &registers = static_cast<const ucontext_t *>(context)->uc_mcontext;
++  __android_log_print(ANDROID_LOG_ERROR,
++                      "blender",
++                      "crash at address 0x%zx, calls:",
++                      size_t(reinterpret_cast<uintptr_t>(info->si_addr)));
++  log_code_address_android(0, registers.pc);
++  log_code_address_android(1, registers.regs[30]);
++  uintptr_t frame = registers.regs[29];
++  uintptr_t previous = registers.sp;
++  for (int depth = 2; depth < 32; depth++) {
++    if (frame < previous || frame - previous > 1024 * 1024 || frame % 8 != 0) {
++      break;
++    }
++    const uintptr_t *link = reinterpret_cast<const uintptr_t *>(frame);
++    log_code_address_android(depth, link[1]);
++    previous = frame + 16;
++    frame = link[0];
++  }
++  /* Returning crashes again, this time in the previous handler. */
++}
++#  endif
++
+ void main_signal_setup()
+ {
+   if (app_state.signal.use_crash_handler) {
+ #  ifdef WIN32
+     SetUnhandledExceptionFilter(windows_exception_handler);
+-#  elif defined(__ANDROID__)
+-    /* Let debuggerd produce a native backtrace/tombstone on Android. */
++#  elif defined(__ANDROID__) && defined(__aarch64__)
++    /* Log where it went wrong, then let debuggerd produce a tombstone (which others can't read). */
++    struct sigaction action = {};
++    action.sa_sigaction = sig_log_crash_android;
++    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
++    sigaction(SIGSEGV, &action, &android_previous_segv);
+ #  else
+     /* After parsing arguments. */
+     signal(SIGSEGV, sig_handle_crash_fn);

@@ -68,6 +68,9 @@ ninja -C "$build" gradle_assemble
 mkdir -p "$here/../out"
 apk=$here/../out/blender-android-$version.apk
 cp "$build/gradle/app/build/outputs/apk/release/app-release.apk" "$apk"
+# (the app has no names of functions in it; the phone test looks up a crash with these)
+"$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -nC --defined-only "$(find "$build" -name libblender.so -not -path "$build/gradle/*" -print -quit)" |
+  grep -i " [tw] " | gzip > "$here/../out/functions.txt.gz" || true
 tools=$sdk/build-tools/36.0.0
 "$tools/apksigner" verify --print-certs "$apk"
 "$tools/aapt2" dump badging "$apk" | grep -E "^package|dkVersion|debuggable|launchable" || true

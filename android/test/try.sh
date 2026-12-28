@@ -35,6 +35,7 @@ finish() {
   if [ "$(wc -l < screens/blender.txt)" -gt 500 ]; then
     head -250 screens/blender.txt; echo ...; tail -250 screens/blender.txt
   else cat screens/blender.txt; fi | cut -c1-300
+  grep "blender : crash" screens/logcat.txt | python3 "$here/crash.py" "$(dirname "$apk")/functions.txt.gz"
   echo "--- graphics calls this emulated phone doesn't have"
   grep -o "vkGetDeviceProcAddr: .*" screens/logcat.txt | sort -u | cut -d' ' -f2 | tr '\n' ' ' | cut -c1-6000; echo
   grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
@@ -52,6 +53,7 @@ sh_ settings put global hide_error_dialogs 1 >/dev/null
 sh_ settings put secure immersive_mode_confirmations confirmed >/dev/null
 timeout 600 adb install -r "$apk" || { bad install; exit 1; }
 adb logcat -c
+sh_ setprop debug.blender.log 1  # (Blender logs what it draws)
 
 sh_ am start -W -n "$id/org.blender.blender.StartActivity"
 sleep 1; shot 1-unpacking
