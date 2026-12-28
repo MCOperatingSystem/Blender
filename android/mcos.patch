@@ -790,3 +790,16 @@ index 00000000..e71709ba
 +
 +def unregister():
 +    pass
+diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
+index 74b2e4d4..908dae8c 100644
+--- a/source/blender/windowmanager/intern/wm_init_exit.cc
++++ b/source/blender/windowmanager/intern/wm_init_exit.cc
+@@ -113,7 +113,7 @@
+ 
+ #include "GPU_context.hh"
+ 
+-#ifdef WITH_GHOST_ANDROID
++#ifdef __ANDROID__ /* (for the log people can send after a start that failed) */
+ #  define WM_ANDROID_BOOT_LOG(stage) \
+     do { \
+       fprintf(stderr, "[BlenderAndroid] WM_init: %s\n", stage); \
