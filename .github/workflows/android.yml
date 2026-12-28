@@ -70,6 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [31, 34]
+        gpu: [swiftshader_indirect, guest]  # (drawn by the emulator, or inside the phone)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -91,12 +92,12 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
           script: bash android/test/try.sh out/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-screens-${{ matrix.api }}
+          name: android-screens-${{ matrix.api }}-${{ matrix.gpu }}
           path: screens
           if-no-files-found: ignore
 

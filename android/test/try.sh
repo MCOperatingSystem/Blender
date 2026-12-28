@@ -23,15 +23,20 @@ busy() { # what Blender is doing, for when it takes too long
   pid=$(pid_); echo "--- after $((i * 10)) seconds, process $pid, its threads by processor time"
   sh_ dumpsys window | grep -m2 -E "mCurrentFocus|mFocusedApp"
   sh_ top -H -b -n 1 -p "$pid" | head -25
+  sh_ "for t in /proc/$pid/task/*; do s=\$(cut -d' ' -f3 \$t/stat); [ \$s = D ] || [ \$s = R ] && { echo \$t \$s \$(cat \$t/wchan); cat \$t/stack; cat \$t/syscall; }; done 2>&1" | head -60
   sh_ debuggerd -b "$pid" > "screens/stacks-$i.txt"; grep -A14 -E 'sysTid=|^"' "screens/stacks-$i.txt" | cut -c1-200 | head -${1:-120}
 }
 finish() {
   timeout 60 adb logcat -d -b main,system,crash,events > screens/logcat.txt
   # (everything Blender's process logged; then what Android says about a crash)
   p=$(sed -nE 's/.*ActivityManager: Start proc ([0-9]+):org.mcos.blender.*/\1/p' screens/logcat.txt | tail -1)
-  awk -v p="${p:-none}" '$3 == p' screens/logcat.txt | grep -v "Access denied finding" | cut -c1-260 | (head -150; echo ...; tail -80)
+  awk -v p="${p:-none}" '$3 == p' screens/logcat.txt |
+    grep -vE "Access denied finding|Unknown function is used|HostConnection|auditd|avc: |ALSOFT|AudioStream|wm_on_" > screens/blender.txt
+  if [ "$(wc -l < screens/blender.txt)" -gt 500 ]; then
+    head -250 screens/blender.txt; echo ...; tail -250 screens/blender.txt
+  else cat screens/blender.txt; fi | cut -c1-300
   grep -E "Config changes|wm_relaunch|wm_finish|wm_destroy" screens/logcat.txt | cut -c1-240 | tail -20
-  grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|berberis|ndk_translation|F libc" screens/logcat.txt | cut -c1-240 | tail -80
+  grep -E "AndroidRuntime|DEBUG  |ActivityManager.*$id|lowmemory|F libc" screens/logcat.txt | cut -c1-240 | tail -80
 }
 trap finish EXIT
 
@@ -39,6 +44,7 @@ for _ in $(seq 20); do
   timeout 20 adb root >/dev/null 2>&1; timeout 60 adb wait-for-device; sleep 2
   [ "$(sh_ id -u)" = 0 ] && break
 done
+sh_ "ls /vendor/lib64/hw/vulkan*; getprop | grep -E 'hardware.(vulkan|egl)|gfxstream'"
 sh_ getprop ro.product.cpu.abilist; sh_ getprop ro.build.version.release; sh_ cmd gpu vkjson 2>/dev/null | grep -m3 -E '"(deviceName|apiVersion|driverVersion)"'
 sh_ settings put global hide_error_dialogs 1 >/dev/null
 sh_ settings put secure immersive_mode_confirmations confirmed >/dev/null
