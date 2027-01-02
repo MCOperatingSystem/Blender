@@ -154,7 +154,7 @@ v = json.load(sys.stdin); w, h = map(int, sys.argv[1:]); x, y, _, tall = v["bar"
 print(int(x + 1.5 * tall), int(h - y - tall / 2))' "$w" "$end")
 sh_ input tap $at; sleep 8; shot 7-picker
 sh_ dumpsys activity activities | grep -qi "ResumedActivity.*documentsui" && echo "ok: Open shows the file picker" || bad "Open (at $at) doesn't show the file picker"
-sh_ input keyevent BACK; sleep 6
+for _ in 1 2 3 4; do sh_ input keyevent BACK; sleep 3; showing && break; done # (it goes up through the folders first)
 sees 8-back 60 "after closing the file picker"
 # Once more, and this time a file is chosen (the picker starts in the downloads)
 sh_ input tap $at; sleep 8; tap blender-check; sleep 4; shot 9-folder; tap test.blend
