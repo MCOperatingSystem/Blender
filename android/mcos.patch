@@ -37,7 +37,7 @@ index 24cf3a7..6f9012e 100644
  # ----------------------------------------------------------------------------
  # Android STL type (static/shared)
 diff --git a/intern/ghost/intern/GHOST_ContextVK.cc b/intern/ghost/intern/GHOST_ContextVK.cc
-index 9b0e4f2..343ab85 100644
+index 9b0e4f2..e59ddb7 100644
 --- a/intern/ghost/intern/GHOST_ContextVK.cc
 +++ b/intern/ghost/intern/GHOST_ContextVK.cc
 @@ -270,8 +270,16 @@ class GHOST_DeviceVK {
@@ -67,6 +67,23 @@ index 9b0e4f2..343ab85 100644
    }
  
    ~GHOST_DeviceVK()
+@@ -1188,8 +1195,14 @@ GHOST_TSuccess GHOST_ContextVK::swapBufferAcquire()
+           frame_data_[render_frame_].acquire_semaphore,
+           VK_NULL_HANDLE,
+           &image_index);
+-      if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR) {
+-        recreateSwapchain(use_hdr_swapchain);
++      const bool usable = acquire_result == VK_ERROR_OUT_OF_DATE_KHR ?
++                              recreateSwapchain(use_hdr_swapchain) == GHOST_kSuccess :
++                              acquire_result >= VK_SUCCESS;
++      if (!usable && swapchain_ != VK_NULL_HANDLE) {
++        /* The window is gone, as when Android puts the app in the background while a frame is
++         * drawn. Trying again would never end: draw as minimized until there is a new surface. */
++        frame_data_[render_frame_].discard_pile.swapchains.push_back(swapchain_);
++        swapchain_ = VK_NULL_HANDLE;
+       }
+     }
+   }
 diff --git a/intern/ghost/intern/GHOST_SystemPathsUnix.cc b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
 index 6631af7..9575721 100644
 --- a/intern/ghost/intern/GHOST_SystemPathsUnix.cc
