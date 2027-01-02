@@ -37,7 +37,7 @@ index 24cf3a7..6f9012e 100644
  # ----------------------------------------------------------------------------
  # Android STL type (static/shared)
 diff --git a/intern/ghost/intern/GHOST_ContextVK.cc b/intern/ghost/intern/GHOST_ContextVK.cc
-index 9b0e4f2..343ab85 100644
+index 9b0e4f2..e59ddb7 100644
 --- a/intern/ghost/intern/GHOST_ContextVK.cc
 +++ b/intern/ghost/intern/GHOST_ContextVK.cc
 @@ -270,8 +270,16 @@ class GHOST_DeviceVK {
@@ -67,6 +67,23 @@ index 9b0e4f2..343ab85 100644
    }
  
    ~GHOST_DeviceVK()
+@@ -1188,8 +1195,14 @@ GHOST_TSuccess GHOST_ContextVK::swapBufferAcquire()
+           frame_data_[render_frame_].acquire_semaphore,
+           VK_NULL_HANDLE,
+           &image_index);
+-      if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR) {
+-        recreateSwapchain(use_hdr_swapchain);
++      const bool usable = acquire_result == VK_ERROR_OUT_OF_DATE_KHR ?
++                              recreateSwapchain(use_hdr_swapchain) == GHOST_kSuccess :
++                              acquire_result >= VK_SUCCESS;
++      if (!usable && swapchain_ != VK_NULL_HANDLE) {
++        /* The window is gone, as when Android puts the app in the background while a frame is
++         * drawn. Trying again would never end: draw as minimized until there is a new surface. */
++        frame_data_[render_frame_].discard_pile.swapchains.push_back(swapchain_);
++        swapchain_ = VK_NULL_HANDLE;
+       }
+     }
+   }
 diff --git a/intern/ghost/intern/GHOST_SystemPathsUnix.cc b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
 index 6631af7..9575721 100644
 --- a/intern/ghost/intern/GHOST_SystemPathsUnix.cc
@@ -776,10 +793,10 @@ index 0000000..de500f0
 +}
 diff --git a/release/android/app/src/main/java/org/blender/blender/OpenActivity.java b/release/android/app/src/main/java/org/blender/blender/OpenActivity.java
 new file mode 100644
-index 0000000..f93a345
+index 0000000..65d4d9c
 --- /dev/null
 +++ b/release/android/app/src/main/java/org/blender/blender/OpenActivity.java
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,57 @@
 +/* SPDX-FileCopyrightText: 2027 MCOS
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -788,7 +805,9 @@ index 0000000..f93a345
 +
 +import android.app.Activity;
 +import android.content.Intent;
++import android.net.Uri;
 +import android.os.Bundle;
++import android.provider.DocumentsContract;
 +
 +/**
 + * The viewer's Open button (bl_mcos_viewer.py opens mcos-blender://open): Android's own file picker.
@@ -799,10 +818,21 @@ index 0000000..f93a345
 +  @Override
 +  protected void onCreate(Bundle state) {
 +    super.onCreate(state);
++    if (getIntent().getData() != null) {
++      /* SDL opens links in a screen that Android forgets as soon as another covers it, along with what
++       * was chosen there. So this is started again, without the link. */
++      startActivity(new Intent(this, OpenActivity.class));
++      finish();
++      return;
++    }
 +    if (state == null) {
 +      Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
 +      pick.addCategory(Intent.CATEGORY_OPENABLE);
 +      pick.setType("*/*"); /* (Android has no type for most 3D files) */
++      /* Starts where the last file was, at first in the downloads. */
++      String last = getPreferences(MODE_PRIVATE).getString("last", null);
++      pick.putExtra(DocumentsContract.EXTRA_INITIAL_URI, last != null ? Uri.parse(last) :
++          DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"));
 +      try {
 +        startActivityForResult(pick, 1);
 +      }
@@ -815,6 +845,7 @@ index 0000000..f93a345
 +  @Override
 +  protected void onActivityResult(int request, int result, Intent chosen) {
 +    if (result == RESULT_OK && chosen != null && chosen.getData() != null) {
++      getPreferences(MODE_PRIVATE).edit().putString("last", chosen.getData().toString()).apply();
 +      Intent view = new Intent(Intent.ACTION_VIEW).setClass(this, BlenderActivity.class);
 +      view.setDataAndType(chosen.getData(), "application/octet-stream");
 +      view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -1165,10 +1196,10 @@ index 0000000..e71709b
 +    pass
 diff --git a/scripts/startup/bl_mcos_viewer.py b/scripts/startup/bl_mcos_viewer.py
 new file mode 100644
-index 0000000..49f8a02
+index 0000000..87f723c
 --- /dev/null
 +++ b/scripts/startup/bl_mcos_viewer.py
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,483 @@
 +# SPDX-FileCopyrightText: 2027 MCOS
 +#
 +# SPDX-License-Identifier: GPL-2.0-or-later
@@ -1180,6 +1211,7 @@ index 0000000..49f8a02
 +
 +import os
 +import sys
++import time
 +import traceback
 +
 +import bpy
@@ -1215,6 +1247,7 @@ index 0000000..49f8a02
 +
 +shown = ""      # the file's name, or "" before the first one
 +trouble = ""    # why the last one couldn't be opened
++waiting = 0     # when the view was last drawn with the lights unfinished
 +
 +
 +# ---- the screen ------------------------------------------------------------------------------------------
@@ -1304,6 +1337,7 @@ index 0000000..49f8a02
 +    p.view.mini_axis_type = 'GIZMO'
 +    p.inputs.use_rotate_around_active = False
 +    p.view.ui_scale = 1.3
++    p.view.smooth_view = 0
 +
 +
 +# ---- files -----------------------------------------------------------------------------------------------
@@ -1318,14 +1352,49 @@ index 0000000..49f8a02
 +            o.select_set(o.type not in {'CAMERA', 'LIGHT', 'LIGHT_PROBE', 'SPEAKER', 'EMPTY', 'ARMATURE', 'LATTICE'})
 +        if bpy.context.selected_objects:
 +            bpy.ops.view3d.view_selected()
++            space.region_3d.view_distance *= 1.25  # (Blender lets corners stick out)
 +        else:
 +            bpy.ops.view3d.view_all(center=False)
 +        region.tag_redraw()
 +
 +
 +def coloured():
-+    """Whether there is anything to see in the materials."""
-+    return any(slot.material for o in bpy.context.scene.objects for slot in o.material_slots)
++    """Whether there is anything to see but the shape."""
++    return any(slot.material for o in bpy.context.scene.objects for slot in o.material_slots) or painted()
++
++
++def painted():
++    """Whether the model's only colours are painted on its corners, as 3D scans have it."""
++    return (not any(slot.material for o in bpy.context.scene.objects for slot in o.material_slots)
++            and any(len(o.data.color_attributes) for o in bpy.context.scene.objects if o.type == 'MESH'))
++
++
++def plain_colours():
++    """Gives Blender's quick drawing the colours and pictures that the materials really use."""
++    for material in bpy.data.materials:
++        tree = material.node_tree
++        main = next((n for n in tree.nodes if n.type in {'BSDF_PRINCIPLED', 'BSDF_DIFFUSE', 'EMISSION'}), None) if tree else None
++        if not main or not material.is_editable:
++            continue
++        colour = main.inputs[0]
++        if not colour.is_linked:
++            material.diffuse_color = (*colour.default_value[:3], 1)
++            # (a picture that is there for something else, such as bumps, isn't the colour)
++            if tree.nodes.active and tree.nodes.active.type == 'TEX_IMAGE':
++                tree.nodes.active = main
++            continue
++        seen, behind = set(), [colour]
++        while behind:
++            for link in behind.pop(0).links:
++                node = link.from_node
++                if node in seen:
++                    continue
++                seen.add(node)
++                if node.type == 'TEX_IMAGE' and node.image:
++                    tree.nodes.active = node
++                    behind = []
++                    break
++                behind += [i for i in node.inputs if i.is_linked]
 +
 +
 +def show(path):
@@ -1354,7 +1423,8 @@ index 0000000..49f8a02
 +    with in_view():
 +        if bpy.context.object and bpy.context.object.mode != 'OBJECT':
 +            bpy.ops.object.mode_set(mode='OBJECT')
-+    look('MATERIAL' if coloured() else 'SOLID')
++    plain_colours()
++    look('COLOURS' if coloured() else 'SHAPE')
 +    fit()
 +    print("viewer: shows", path, flush=True)
 +
@@ -1365,10 +1435,49 @@ index 0000000..49f8a02
 +
 +
 +def look(kind):
-+    _window, _area, _region, space = view()
-+    if kind == 'RENDERED' and bpy.context.scene.render.engine == 'CYCLES':
-+        bpy.context.scene.render.engine = 'BLENDER_EEVEE'  # (Cycles needs minutes for this on a phone)
-+    space.shading.type = kind
++    """SHAPE and COLOURS are drawn at once, LIGHTS takes a phone a while: for a file's own lamps and materials."""
++    global waiting
++    shading = view()[3].shading
++    if kind == 'LIGHTS':
++        if bpy.context.scene.render.engine == 'CYCLES':
++            bpy.context.scene.render.engine = 'BLENDER_EEVEE'  # (Cycles needs minutes for this on a phone)
++        light_work()
++        if shading.type != 'RENDERED':
++            shading.type = 'RENDERED'
++            waiting = time.monotonic()
++            if not bpy.app.timers.is_registered(still_waiting):
++                bpy.app.timers.register(still_waiting, first_interval=1)
++        return
++    shading.type = 'SOLID'
++    shading.color_type = 'SINGLE' if kind == 'SHAPE' else 'VERTEX' if painted() else 'TEXTURE'
++
++
++def light_work():
++    """A phone's graphics chip gets a quarter of the dots, drawn four times over, and no mirror images."""
++    scene = bpy.context.scene
++    scene.render.preview_pixel_size = '2'
++    for name, value in (("taa_samples", 4), ("use_raytracing", False), ("use_taa_reprojection", True),
++                        ("shadow_resolution_scale", 0.5), ("shadow_ray_count", 1), ("shadow_step_count", 2),
++                        ("use_shadow_jitter_viewport", False), ("volumetric_tile_size", '16'), ("volumetric_samples", 16)):
++        if hasattr(scene.eevee, name):
++            setattr(scene.eevee, name, value)
++        else:
++            print("viewer: EEVEE has no", name)
++
++
++def looks():
++    shading = view()[3].shading
++    return 'LIGHTS' if shading.type == 'RENDERED' else 'SHAPE' if shading.color_type == 'SINGLE' else 'COLOURS'
++
++
++def still_waiting():
++    """Blender draws again and again until the lights are done; then the words about it can go."""
++    global waiting
++    if looks() == 'LIGHTS' and not bpy.context.window_manager.windows[0].screen.is_animation_playing and (
++            time.monotonic() - waiting < 2 or bpy.app.is_job_running('SHADER_COMPILATION')):
++        return 0.5
++    waiting = 0
++    redraw()
 +
 +
 +def moves():
@@ -1489,9 +1598,9 @@ index 0000000..49f8a02
 +        layout.separator_spacer()
 +    row = layout.row(align=True)
 +    narrow = context.region.width < 480 * context.preferences.system.ui_scale  # (a phone held upright)
-+    for kind, text, icon in (('SOLID', "Shape", 'SHADING_SOLID'), ('MATERIAL', "Colours", 'SHADING_TEXTURE'),
-+                             ('RENDERED', "Lights", 'SHADING_RENDERED')):
-+        row.operator("mcos.look", text="" if narrow else text, icon=icon, depress=space.shading.type == kind).kind = kind
++    for kind, text, icon in (('SHAPE', "Shape", 'SHADING_SOLID'), ('COLOURS', "Colours", 'SHADING_TEXTURE'),
++                             ('LIGHTS', "Lights", 'SHADING_RENDERED')):
++        row.operator("mcos.look", text="" if narrow else text, icon=icon, depress=looks() == kind).kind = kind
 +    if context.scene.camera:
 +        layout.operator("mcos.camera", text="", icon='CAMERA_DATA', depress=space.region_3d.view_perspective == 'CAMERA')
 +    layout.operator("mcos.fit", text="", icon='FULLSCREEN_ENTER')
@@ -1499,14 +1608,17 @@ index 0000000..49f8a02
 +
 +def words():
 +    """In the empty view: what to do, or what went wrong."""
-+    if shown and not trouble:
++    global waiting
++    if waiting:
++        waiting = time.monotonic()
++    elif shown and not trouble:
 +        return
 +    import blf
 +    region, scale = bpy.context.region, bpy.context.preferences.system.ui_scale
-+    lines = [trouble] if trouble else ["Open a Blender file or a 3D model", "One finger turns it, two fingers move and zoom"]
-+    y = region.height * (0.9 if shown else 0.55)
++    lines = [trouble] if trouble else ["Working out the lights. The first time takes a while."] if waiting else ["Open a Blender file or a 3D model", "One finger turns it, two fingers move and zoom"]
++    y = region.height * (0.06 if waiting else 0.9 if shown else 0.55)
 +    for i, line in enumerate(lines):
-+        size = (20 if i == 0 and not trouble else 13) * scale
++        size = (20 if i == 0 and not trouble and not waiting else 13) * scale
 +        blf.size(0, size)
 +        wide = blf.dimensions(0, line)[0]
 +        if wide > region.width * 0.9:
