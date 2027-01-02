@@ -1,5 +1,5 @@
 diff --git a/build_files/cmake/platform/platform_android_stage.cmake b/build_files/cmake/platform/platform_android_stage.cmake
-index e550fbb6..a1c5efb4 100644
+index e550fbb..a1c5efb 100644
 --- a/build_files/cmake/platform/platform_android_stage.cmake
 +++ b/build_files/cmake/platform/platform_android_stage.cmake
 @@ -161,6 +161,19 @@ endif()
@@ -23,7 +23,7 @@ index e550fbb6..a1c5efb4 100644
  
  
 diff --git a/build_files/cmake/platform/platform_android_toolchain.cmake b/build_files/cmake/platform/platform_android_toolchain.cmake
-index 24cf3a7b..6f9012ef 100644
+index 24cf3a7..6f9012e 100644
 --- a/build_files/cmake/platform/platform_android_toolchain.cmake
 +++ b/build_files/cmake/platform/platform_android_toolchain.cmake
 @@ -75,7 +75,8 @@ message(STATUS "Using Android ABI: ${ANDROID_ABI}")
@@ -37,7 +37,7 @@ index 24cf3a7b..6f9012ef 100644
  # ----------------------------------------------------------------------------
  # Android STL type (static/shared)
 diff --git a/intern/ghost/intern/GHOST_ContextVK.cc b/intern/ghost/intern/GHOST_ContextVK.cc
-index 9b0e4f24..343ab857 100644
+index 9b0e4f2..343ab85 100644
 --- a/intern/ghost/intern/GHOST_ContextVK.cc
 +++ b/intern/ghost/intern/GHOST_ContextVK.cc
 @@ -270,8 +270,16 @@ class GHOST_DeviceVK {
@@ -68,7 +68,7 @@ index 9b0e4f24..343ab857 100644
  
    ~GHOST_DeviceVK()
 diff --git a/intern/ghost/intern/GHOST_SystemPathsUnix.cc b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
-index 6631af75..95757212 100644
+index 6631af7..9575721 100644
 --- a/intern/ghost/intern/GHOST_SystemPathsUnix.cc
 +++ b/intern/ghost/intern/GHOST_SystemPathsUnix.cc
 @@ -122,6 +122,39 @@ static std::optional<std::string> user_special_dir_query(GHOST_TUserSpecialDirTy
@@ -112,7 +112,7 @@ index 6631af75..95757212 100644
      case GHOST_kUserSpecialDirDesktop:
        type_str = "DESKTOP";
 diff --git a/intern/ghost/intern/GHOST_SystemSDL.cc b/intern/ghost/intern/GHOST_SystemSDL.cc
-index 3ea95ca2..d32b150d 100644
+index 3ea95ca..d32b150 100644
 --- a/intern/ghost/intern/GHOST_SystemSDL.cc
 +++ b/intern/ghost/intern/GHOST_SystemSDL.cc
 @@ -264,6 +264,21 @@ GHOST_TSuccess GHOST_SystemSDL::disposeContext(GHOST_IContext *context)
@@ -138,7 +138,7 @@ index 3ea95ca2..d32b150d 100644
  {
    SDL_Keymod mod = SDL_GetModState();
 diff --git a/intern/ghost/intern/GHOST_SystemSDL.hh b/intern/ghost/intern/GHOST_SystemSDL.hh
-index 50e37469..1e14ed05 100644
+index 50e3746..1e14ed0 100644
 --- a/intern/ghost/intern/GHOST_SystemSDL.hh
 +++ b/intern/ghost/intern/GHOST_SystemSDL.hh
 @@ -59,6 +59,13 @@ class GHOST_SystemSDL : public GHOST_System {
@@ -156,7 +156,7 @@ index 50e37469..1e14ed05 100644
  #ifdef WITH_VULKAN_BACKEND
    static bool SDLCALL vulkanLifecycleEventWatch(void *userdata, SDL_Event *event);
 diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
-index 77591e2a..56be007a 100644
+index 77591e2..56be007 100644
 --- a/release/android/app/build.gradle
 +++ b/release/android/app/build.gradle
 @@ -15,12 +15,10 @@ android {
@@ -198,7 +198,7 @@ index 77591e2a..56be007a 100644
      }
  }
 diff --git a/release/android/app/src/main/AndroidManifest.xml b/release/android/app/src/main/AndroidManifest.xml
-index 6ff150a0..9a9c8ecc 100644
+index 6ff150a..0c9f049 100644
 --- a/release/android/app/src/main/AndroidManifest.xml
 +++ b/release/android/app/src/main/AndroidManifest.xml
 @@ -35,13 +35,11 @@
@@ -219,8 +219,51 @@ index 6ff150a0..9a9c8ecc 100644
                    android:exported="true"
          >
              <intent-filter>
-@@ -74,6 +72,20 @@
+@@ -54,6 +52,7 @@
+                 <action android:name="android.intent.action.VIEW"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <data android:scheme="content" android:mimeType="application/x-blender"/>
++                <data android:mimeType="model/*"/>
+             </intent-filter>
+             <intent-filter>
+                 <action android:name="android.intent.action.VIEW"/>
+@@ -72,8 +71,55 @@
+                 <data android:pathPattern=".*\\.blend"/>
+                 <data android:pathPattern=".*\\..*\\.blend"/>
                  <data android:pathPattern=".*\\..*\\..*\\.blend"/>
++                <data android:pathPattern=".*\\.glb"/>
++                <data android:pathPattern=".*\\..*\\.glb"/>
++                <data android:pathPattern=".*\\.gltf"/>
++                <data android:pathPattern=".*\\..*\\.gltf"/>
++                <data android:pathPattern=".*\\.fbx"/>
++                <data android:pathPattern=".*\\..*\\.fbx"/>
++                <data android:pathPattern=".*\\.obj"/>
++                <data android:pathPattern=".*\\..*\\.obj"/>
++                <data android:pathPattern=".*\\.stl"/>
++                <data android:pathPattern=".*\\..*\\.stl"/>
++                <data android:pathPattern=".*\\.ply"/>
++                <data android:pathPattern=".*\\..*\\.ply"/>
++                <data android:pathPattern=".*\\.abc"/>
++                <data android:pathPattern=".*\\..*\\.abc"/>
++                <data android:pathPattern=".*\\.usd"/>
++                <data android:pathPattern=".*\\..*\\.usd"/>
++                <data android:pathPattern=".*\\.usda"/>
++                <data android:pathPattern=".*\\..*\\.usda"/>
++                <data android:pathPattern=".*\\.usdc"/>
++                <data android:pathPattern=".*\\..*\\.usdc"/>
++                <data android:pathPattern=".*\\.usdz"/>
++                <data android:pathPattern=".*\\..*\\.usdz"/>
++            </intent-filter>
++        </activity>
++
++        <!-- The viewer's Open button. -->
++        <activity android:name="org.blender.blender.OpenActivity"
++                  android:theme="@android:style/Theme.Translucent.NoTitleBar"
++                  android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW"/>
++                <category android:name="android.intent.category.DEFAULT"/>
++                <data android:scheme="mcos-blender"/>
              </intent-filter>
          </activity>
 +
@@ -241,10 +284,10 @@ index 6ff150a0..9a9c8ecc 100644
  
  </manifest>
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 44dbbfa5..c7cc305d 100644
+index 44dbbfa..48586bd 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -2,14 +2,13 @@ package org.blender.blender;
+@@ -2,14 +2,14 @@ package org.blender.blender;
  
  import android.app.ActivityManager;
  import android.content.Context;
@@ -253,6 +296,7 @@ index 44dbbfa5..c7cc305d 100644
  import android.database.Cursor;
  import android.net.Uri;
  import android.provider.DocumentsContract;
++import android.provider.OpenableColumns;
  import android.os.Bundle;
  import android.os.Environment;
 -import android.provider.Settings;
@@ -260,7 +304,7 @@ index 44dbbfa5..c7cc305d 100644
  import android.system.Os;
  import android.util.Log;
  import android.view.View;
-@@ -23,7 +22,9 @@ import java.nio.file.Files;
+@@ -23,7 +23,9 @@ import java.nio.file.Files;
  import java.nio.file.StandardCopyOption;
  import java.util.ArrayList;
  import java.util.Collections;
@@ -270,7 +314,7 @@ index 44dbbfa5..c7cc305d 100644
  
  import org.libsdl.app.SDLActivity;
  import org.libsdl.app.SDLSurface;
-@@ -31,13 +32,14 @@ import org.libsdl.app.SDLSurface;
+@@ -31,13 +33,14 @@ import org.libsdl.app.SDLSurface;
  /**
   * Main Blender Activity, extending SDLActivity.
   *
@@ -287,7 +331,7 @@ index 44dbbfa5..c7cc305d 100644
      @Override
      protected String[] getLibraries() {
          /* Add libblender.so (main Blender executable). */
-@@ -49,22 +51,17 @@ public class BlenderActivity extends SDLActivity {
+@@ -49,32 +52,42 @@ public class BlenderActivity extends SDLActivity {
  
      @Override
      protected String[] getArguments() {
@@ -314,13 +358,64 @@ index 44dbbfa5..c7cc305d 100644
 +            if (!extra.trim().isEmpty()) {
 +                Collections.addAll(arguments, extra.trim().split("\\s+"));
 +            }
-+        }
+         }
+-
+-        if (startupBlendFile != null) {
+-            arguments.add(startupBlendFile);
 +        catch (IOException e) {
 +            /* There usually is none. */
          }
++
+         return arguments.toArray(new String[0]);
+     }
  
-         if (startupBlendFile != null) {
-@@ -207,23 +204,6 @@ public class BlenderActivity extends SDLActivity {
+-    /* Resolved in onCreate(), before SDLActivity would forward the intent's raw URI path as a drop event. */
+-    private String startupBlendFile = null;
++    /* What the viewer (bl_mcos_viewer.py) shows next: it looks for this file, which holds a path. */
++    private File inbox() {
++        return new File(getFilesDir(), "open.txt");
++    }
++
++    private void showInViewer(Intent intent) {
++        String path = blendFileFromIntent(intent);
++        if (path == null) {
++            return;
++        }
++        try {
++            /* (renamed into place, so that half a path is never read) */
++            File written = new File(getFilesDir(), "open.tmp");
++            Files.write(written.toPath(), path.getBytes(StandardCharsets.UTF_8));
++            Files.move(written.toPath(), inbox().toPath(), StandardCopyOption.REPLACE_EXISTING);
++        }
++        catch (IOException e) {
++            Log.e(LOG_TAG, "Cannot pass on " + path, e);
++        }
++    }
+ 
+     /* Map an incoming .blend to a path Blender can open: the original file when it is reachable in shared
+      * storage (so saving and relative paths work), otherwise a private copy. */
+@@ -184,10 +197,7 @@ public class BlenderActivity extends SDLActivity {
+     @Override
+     protected void onNewIntent(Intent intent) {
+         super.onNewIntent(intent);
+-        String blendFile = blendFileFromIntent(intent);
+-        if (blendFile != null) {
+-            SDLActivity.onNativeDropFile(blendFile);
+-        }
++        showInViewer(intent);
+     }
+ 
+     private String copyBlendFileFromUri(Uri uri) throws IOException {
+@@ -195,7 +205,7 @@ public class BlenderActivity extends SDLActivity {
+         deleteRecursive(incomingDir);
+         Files.createDirectories(incomingDir.toPath());
+ 
+-        File destination = Files.createTempFile(incomingDir.toPath(), "blend-", ".blend").toFile();
++        File destination = new File(incomingDir, displayName(uri));
+         try (InputStream source = getContentResolver().openInputStream(uri)) {
+             if (source == null) {
+                 throw new IOException("Failed to open incoming URI: " + uri);
+@@ -207,21 +217,25 @@ public class BlenderActivity extends SDLActivity {
          return destination.getAbsolutePath();
      }
  
@@ -329,22 +424,35 @@ index 44dbbfa5..c7cc305d 100644
 -        if (names == null || names.length == 0) {
 -            try (InputStream in = assets.open(path)) {
 -                Files.copy(in, new File(targetDir, path).toPath(), StandardCopyOption.REPLACE_EXISTING);
--            }
++    /* The file's name, which says what kind of 3D file it is. */
++    private String displayName(Uri uri) {
++        String name = null;
++        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
++            if (cursor != null && cursor.moveToFirst()) {
++                name = cursor.getString(0);
+             }
 -            return;
--        }
+         }
 -        File dir = new File(targetDir, path);
 -        if (!dir.mkdirs() && !dir.isDirectory()) {
 -            throw new IOException("Failed to create " + dir);
--        }
++        catch (Exception e) {
++            /* (not every app can say) */
++        }
++        if (name == null) {
++            name = uri.getLastPathSegment();
+         }
 -        for (String name : names) {
 -            extractAssetDir(assets, path + "/" + name, targetDir);
--        }
--    }
--
++        name = name == null ? "" : name.replaceAll("[/\\\\\\x00-\\x1f]", "_").trim();
++        if (name.length() > 100) {
++            name = name.substring(name.length() - 100);
+         }
++        return name.contains(".") && !name.startsWith(".") ? name : "file.blend";
+     }
+ 
      private static void deleteRecursive(File file) throws IOException {
-         File[] children = file.listFiles();
-         if (children != null) {
-@@ -236,39 +216,6 @@ public class BlenderActivity extends SDLActivity {
+@@ -236,39 +250,6 @@ public class BlenderActivity extends SDLActivity {
          }
      }
  
@@ -384,7 +492,7 @@ index 44dbbfa5..c7cc305d 100644
      private void hideNavigationBar() {
          /* Use the same system UI flags as SDL, but keep the status bar visible. */
          View decorView = getWindow().getDecorView();
-@@ -301,13 +248,23 @@ public class BlenderActivity extends SDLActivity {
+@@ -301,13 +282,23 @@ public class BlenderActivity extends SDLActivity {
      @Override
      protected void onCreate(Bundle savedInstanceState) {
          try {
@@ -410,7 +518,7 @@ index 44dbbfa5..c7cc305d 100644
  
              /* User home and temp directories, emulated from Linux and fed via environment variables.
               * For now, give a custom sub-folder for $HOME, without which the user drops into the app
-@@ -315,12 +272,12 @@ public class BlenderActivity extends SDLActivity {
+@@ -315,38 +306,64 @@ public class BlenderActivity extends SDLActivity {
               * TODO: Replace with a proper Blender-side Android implementation. */
              File homeDir = new File(getFilesDir(), "home");
              homeDir.mkdir();
@@ -418,6 +526,7 @@ index 44dbbfa5..c7cc305d 100644
 -            Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
 +            setenv("HOME", homeDir.getAbsolutePath());
 +            setenv("TMPDIR", getCacheDir().getAbsolutePath());
++            setenv("MCOS_VIEWER_INBOX", inbox().getAbsolutePath());
  
              /* GHOST scales its DPI hint by this so the UI keeps its physical size. */
              renderScaleDivisor = computeRenderScaleDivisor();
@@ -426,7 +535,16 @@ index 44dbbfa5..c7cc305d 100644
              Log.i(LOG_TAG, "Render scale divisor: " + renderScaleDivisor);
          } catch (Exception e) {
              throw new RuntimeException("Failed to extract Blender runtime files", e);
-@@ -334,19 +291,43 @@ public class BlenderActivity extends SDLActivity {
+         }
+ 
+         /* SDLActivity.onCreate() forwards any intent data path as a drop event, which for content URIs
+-         * is not a file path. The file is opened through the arguments instead. */
+-        startupBlendFile = blendFileFromIntent(getIntent());
++         * is not a file path. The viewer gets the file instead. */
++        inbox().delete();
++        showInViewer(getIntent());
+         if (getIntent() != null && getIntent().getData() != null) {
+             setIntent(new Intent(getIntent()).setData(null));
          }
  
          super.onCreate(savedInstanceState);
@@ -483,7 +601,7 @@ index 44dbbfa5..c7cc305d 100644
  }
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
 new file mode 100644
-index 00000000..de500f0f
+index 0000000..de500f0
 --- /dev/null
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderRuntime.java
 @@ -0,0 +1,117 @@
@@ -604,9 +722,58 @@ index 00000000..de500f0f
 +    file.delete();
 +  }
 +}
+diff --git a/release/android/app/src/main/java/org/blender/blender/OpenActivity.java b/release/android/app/src/main/java/org/blender/blender/OpenActivity.java
+new file mode 100644
+index 0000000..f93a345
+--- /dev/null
++++ b/release/android/app/src/main/java/org/blender/blender/OpenActivity.java
+@@ -0,0 +1,43 @@
++/* SPDX-FileCopyrightText: 2027 MCOS
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++package org.blender.blender;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.os.Bundle;
++
++/**
++ * The viewer's Open button (bl_mcos_viewer.py opens mcos-blender://open): Android's own file picker.
++ * What is chosen goes to BlenderActivity, like a file that is opened from another app.
++ */
++public class OpenActivity extends Activity {
++
++  @Override
++  protected void onCreate(Bundle state) {
++    super.onCreate(state);
++    if (state == null) {
++      Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
++      pick.addCategory(Intent.CATEGORY_OPENABLE);
++      pick.setType("*/*"); /* (Android has no type for most 3D files) */
++      try {
++        startActivityForResult(pick, 1);
++      }
++      catch (Exception ex) {
++        finish();
++      }
++    }
++  }
++
++  @Override
++  protected void onActivityResult(int request, int result, Intent chosen) {
++    if (result == RESULT_OK && chosen != null && chosen.getData() != null) {
++      Intent view = new Intent(Intent.ACTION_VIEW).setClass(this, BlenderActivity.class);
++      view.setDataAndType(chosen.getData(), "application/octet-stream");
++      view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++      startActivity(view);
++    }
++    finish();
++  }
++}
 diff --git a/release/android/app/src/main/java/org/blender/blender/StartActivity.java b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
 new file mode 100644
-index 00000000..4eb55d2a
+index 0000000..eac810f
 --- /dev/null
 +++ b/release/android/app/src/main/java/org/blender/blender/StartActivity.java
 @@ -0,0 +1,290 @@
@@ -771,8 +938,8 @@ index 00000000..4eb55d2a
 +
 +  private void askForFiles() {
 +    show("Your files",
-+         "To open and save .blend files, textures and renders in your own folders, Blender needs "
-+             + "Android's \"all files\" switch.");
++         "Models often have their pictures in files next to them. To find those, the viewer needs "
++             + "Android's \"all files\" switch. Nothing in your files is changed.");
 +    button(askedForFiles ? "Open the switch again" : "Continue", () -> {
 +      askedForFiles = true;
 +      try {
@@ -900,9 +1067,19 @@ index 00000000..4eb55d2a
 +    page.addView(view, at);
 +  }
 +}
+diff --git a/release/android/app/src/main/res/values/strings.xml b/release/android/app/src/main/res/values/strings.xml
+index 991376b..20a79a9 100644
+--- a/release/android/app/src/main/res/values/strings.xml
++++ b/release/android/app/src/main/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Blender</string>
++    <string name="app_name">Blender Viewer</string>
+ </resources>
 diff --git a/scripts/startup/bl_android_started.py b/scripts/startup/bl_android_started.py
 new file mode 100644
-index 00000000..e71709ba
+index 0000000..e71709b
 --- /dev/null
 +++ b/scripts/startup/bl_android_started.py
 @@ -0,0 +1,28 @@
@@ -934,8 +1111,415 @@ index 00000000..e71709ba
 +
 +def unregister():
 +    pass
+diff --git a/scripts/startup/bl_mcos_viewer.py b/scripts/startup/bl_mcos_viewer.py
+new file mode 100644
+index 0000000..113e893
+--- /dev/null
++++ b/scripts/startup/bl_mcos_viewer.py
+@@ -0,0 +1,401 @@
++# SPDX-FileCopyrightText: 2027 MCOS
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++"""
++Makes Blender a viewer on phones and tablets: one 3D view over the whole screen with a bar of large
++buttons. Files are opened, looked at and played; nothing in here changes or saves them.
++On a computer MCOS_VIEWER=1 turns it on, for trying it.
++"""
++
++import os
++import sys
++import traceback
++
++import bpy
++from bpy.app.handlers import persistent
++
++ANDROID = hasattr(sys, "getandroidapilevel")
++# The Android side writes the path of a file to show in here (OpenActivity.java).
++INBOX = os.environ.get("MCOS_VIEWER_INBOX", "")
++
++IMPORTERS = {
++    ".glb": lambda path: bpy.ops.import_scene.gltf(filepath=path),
++    ".gltf": lambda path: bpy.ops.import_scene.gltf(filepath=path),
++    ".fbx": lambda path: bpy.ops.wm.fbx_import(filepath=path),
++    ".obj": lambda path: bpy.ops.wm.obj_import(filepath=path),
++    ".stl": lambda path: bpy.ops.wm.stl_import(filepath=path),
++    ".ply": lambda path: bpy.ops.wm.ply_import(filepath=path),
++    ".abc": lambda path: bpy.ops.wm.alembic_import(filepath=path),
++    ".usd": lambda path: bpy.ops.wm.usd_import(filepath=path),
++    ".usda": lambda path: bpy.ops.wm.usd_import(filepath=path),
++    ".usdc": lambda path: bpy.ops.wm.usd_import(filepath=path),
++    ".usdz": lambda path: bpy.ops.wm.usd_import(filepath=path),
++}
++
++# What fingers, a mouse and a keyboard may still do. Everything else would edit.
++ALLOWED = {
++    "view3d.rotate", "view3d.move", "view3d.zoom", "view3d.dolly", "view3d.view_roll", "view3d.view_all",
++    "view3d.view_orbit", "view3d.view_pan", "view3d.smoothview", "view3d.ndof_orbit", "view3d.ndof_orbit_zoom",
++    "view3d.ndof_pan", "view3d.ndof_all", "view2d.pan", "view2d.scroll_left", "view2d.scroll_right",
++    "screen.animation_play", "gizmogroup.gizmo_tweak", "wm.window_fullscreen_toggle",
++}
++# (the file browser and the menus need all of theirs)
++WHOLE_KEYMAPS = ("File Browser", "User Interface", "View2D Buttons List", "Gizmos")
++
++shown = ""      # the file's name, or "" before the first one
++trouble = ""    # why the last one couldn't be opened
++
++
++# ---- the screen ------------------------------------------------------------------------------------------
++
++def view():
++    """The window, the 3D view's area, its main region and its space."""
++    for window in bpy.context.window_manager.windows:
++        for area in window.screen.areas:
++            if area.type == 'VIEW_3D':
++                region = next((r for r in area.regions if r.type == 'WINDOW'), None)
++                return window, area, region, area.spaces.active
++    return None
++
++
++def in_view():
++    """Timers run without a window; what they call needs the 3D view around it."""
++    window, area, region, _space = view()
++    return bpy.context.temp_override(window=window, screen=window.screen, area=area, region=region)
++
++
++def only_the_view():
++    """Closes every area but the largest, and makes that one the 3D view."""
++    window = bpy.context.window_manager.windows[0]
++    screen = window.screen
++    for _ in range(32):
++        if len(screen.areas) < 2:
++            break
++        before = len(screen.areas)
++        keep = max(screen.areas, key=lambda a: a.width * a.height)
++        for area in sorted(screen.areas, key=lambda a: a.width * a.height):
++            if area == keep:
++                continue
++            with bpy.context.temp_override(window=window, screen=screen, area=area):
++                if bpy.ops.screen.area_close.poll() and bpy.ops.screen.area_close() == {'FINISHED'}:
++                    break
++        if len(screen.areas) == before:
++            break
++    area = max(screen.areas, key=lambda a: a.width * a.height)
++    if area.type != 'VIEW_3D':
++        area.type = 'VIEW_3D'
++    screen.show_statusbar = False
++
++
++def plain_view():
++    window, area, _region, space = view()
++    # (Blender crashes when these are set without a window in the context)
++    with bpy.context.temp_override(window=window, screen=window.screen, area=area):
++        if not space.show_region_header:
++            space.show_region_header = True
++        for name in ("tool_header", "toolbar", "ui", "hud"):
++            # (only when it's there: the change is a toggle that takes a moment)
++            if getattr(space, "show_region_" + name):
++                setattr(space, "show_region_" + name, False)
++        space.overlay.show_overlays = False
++        space.overlay.show_cursor = False
++        space.overlay.show_text = False
++        space.show_gizmo = True
++        for name in dir(space):
++            if name.startswith("show_gizmo_"):
++                setattr(space, name, name == "show_gizmo_navigate")
++        space.lock_camera = False
++        header = next(r for r in area.regions if r.type == 'HEADER')
++        if header.alignment != 'BOTTOM':
++            with bpy.context.temp_override(region=header):
++                bpy.ops.screen.region_flip()
++
++
++def no_editing_keys():
++    for keymap in bpy.context.window_manager.keyconfigs.user.keymaps:
++        if keymap.name in WHOLE_KEYMAPS or keymap.is_modal:
++            continue
++        for item in keymap.keymap_items:
++            if item.active and item.idname not in ALLOWED:
++                item.active = False
++
++
++def preferences():
++    p = bpy.context.preferences
++    p.use_preferences_save = False
++    p.view.show_splash = False
++    p.view.use_save_prompt = False
++    p.view.show_tooltips = False
++    p.view.show_developer_ui = False
++    p.filepaths.use_auto_save_temporary_files = False
++    p.filepaths.use_scripts_auto_execute = False
++    p.filepaths.use_load_ui = False
++    p.view.mini_axis_type = 'GIZMO'
++    p.inputs.use_rotate_around_active = False
++    p.view.ui_scale = 1.3
++
++
++# ---- files -----------------------------------------------------------------------------------------------
++
++def fit():
++    _window, _area, region, space = view()
++    if space.region_3d.view_perspective == 'CAMERA':
++        space.region_3d.view_perspective = 'PERSP'
++    with in_view():
++        # (the models only: cameras and lamps can be far away. Nothing shows what's selected.)
++        for o in bpy.context.view_layer.objects:
++            o.select_set(o.type not in {'CAMERA', 'LIGHT', 'LIGHT_PROBE', 'SPEAKER', 'EMPTY', 'ARMATURE', 'LATTICE'})
++        if bpy.context.selected_objects:
++            bpy.ops.view3d.view_selected()
++        else:
++            bpy.ops.view3d.view_all(center=False)
++        region.tag_redraw()
++
++
++def coloured():
++    """Whether there is anything to see in the materials."""
++    return any(slot.material for o in bpy.context.scene.objects for slot in o.material_slots)
++
++
++def show(path):
++    global shown, trouble
++    trouble = ""
++    name = os.path.basename(path)
++    kind = os.path.splitext(name)[1].lower()
++    with in_view():
++        if bpy.context.screen.is_animation_playing:
++            bpy.ops.screen.animation_cancel(restore_frame=False)
++    try:
++        if kind == ".blend":
++            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False, display_file_selector=False)
++        elif kind in IMPORTERS:
++            bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True, load_ui=False)
++            with in_view():
++                IMPORTERS[kind](path)
++        else:
++            raise RuntimeError("This isn't a 3D file that Blender knows.")
++    except Exception as ex:
++        traceback.print_exc()
++        trouble, shown = f"{name} can’t be opened. {plain(ex, path)}", ""
++        redraw()
++        return
++    shown = name
++    with in_view():
++        if bpy.context.object and bpy.context.object.mode != 'OBJECT':
++            bpy.ops.object.mode_set(mode='OBJECT')
++    look('MATERIAL' if coloured() else 'SOLID')
++    fit()
++    print("viewer: shows", path, flush=True)
++
++
++def plain(ex, path):
++    line = str(ex).strip().splitlines()[0] if str(ex).strip() else ""
++    return line.removeprefix("Error: ").split(f"'{path}': ")[-1].strip("'")
++
++
++def look(kind):
++    _window, _area, _region, space = view()
++    if kind == 'RENDERED' and bpy.context.scene.render.engine == 'CYCLES':
++        bpy.context.scene.render.engine = 'BLENDER_EEVEE'  # (Cycles needs minutes for this on a phone)
++    space.shading.type = kind
++
++
++def moves():
++    """Whether there is an animation to play."""
++    d = bpy.data
++    return bool(d.actions) or any(m.type in {'CLOTH', 'FLUID', 'NODES', 'OCEAN', 'MESH_SEQUENCE_CACHE', 'WAVE'}
++                                  for o in bpy.context.scene.objects for m in o.modifiers)
++
++
++def inbox():
++    """Shows what the Android side has put there."""
++    try:
++        with open(INBOX, encoding="utf-8") as f:
++            path = f.read().strip()
++        os.remove(INBOX)
++    except OSError:
++        return 0.5
++    if path:
++        show(path)
++    return 0.5
++
++
++# ---- buttons ---------------------------------------------------------------------------------------------
++
++class MCOS_OT_open(bpy.types.Operator):
++    """Choose a 3D file"""
++    bl_idname = "mcos.open"
++    bl_label = "Open"
++
++    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
++    filter_glob: bpy.props.StringProperty(default=";".join("*" + k for k in (".blend", *IMPORTERS)), options={'HIDDEN'})
++
++    def invoke(self, context, event):
++        if ANDROID:
++            # (Android's own file picker; what's chosen comes through the inbox)
++            bpy.ops.wm.platform_url_open(url="mcos-blender://open")
++            return {'FINISHED'}
++        context.window_manager.fileselect_add(self)
++        return {'RUNNING_MODAL'}
++
++    def execute(self, context):
++        path = self.filepath
++        bpy.app.timers.register(lambda: show(path), first_interval=0.1)
++        return {'FINISHED'}
++
++
++class MCOS_OT_look(bpy.types.Operator):
++    """How the model is drawn"""
++    bl_idname = "mcos.look"
++    bl_label = "Look"
++
++    kind: bpy.props.StringProperty()
++
++    def execute(self, context):
++        look(self.kind)
++        return {'FINISHED'}
++
++
++class MCOS_OT_fit(bpy.types.Operator):
++    """Show the whole model"""
++    bl_idname = "mcos.fit"
++    bl_label = "Whole model"
++
++    def execute(self, context):
++        fit()
++        return {'FINISHED'}
++
++
++class MCOS_OT_camera(bpy.types.Operator):
++    """Look through the camera"""
++    bl_idname = "mcos.camera"
++    bl_label = "Camera"
++
++    def execute(self, context):
++        _window, _area, _region, space = view()
++        seen = space.region_3d.view_perspective == 'CAMERA'
++        space.region_3d.view_perspective = 'PERSP' if seen else 'CAMERA'
++        return {'FINISHED'}
++
++
++class MCOS_HT_bar(bpy.types.Header):
++    bl_idname = "VIEW3D_HT_header"
++    bl_space_type = 'VIEW_3D'
++
++    def draw(self, context):
++        bar(self.layout, context)
++
++
++class MCOS_HT_tools(bpy.types.Header):
++    bl_idname = "VIEW3D_HT_tool_header"
++    bl_space_type = 'VIEW_3D'
++    bl_region_type = 'TOOL_HEADER'
++
++    def draw(self, context):
++        pass
++
++
++class MCOS_HT_top(bpy.types.Header):
++    bl_idname = "TOPBAR_HT_upper_bar"
++    bl_space_type = 'TOPBAR'
++
++    def draw(self, context):
++        if context.region.alignment != 'RIGHT':
++            self.layout.label(text=shown)
++
++
++def bar(layout, context):
++    space = context.space_data
++    layout.operator("mcos.open", icon='FILE_FOLDER', text="Open")
++    if not shown:
++        return
++    layout.separator_spacer()
++    if moves():
++        scene, screen = context.scene, context.screen
++        row = layout.row(align=True)
++        row.operator("screen.animation_play", text="", icon='PAUSE' if screen.is_animation_playing else 'PLAY')
++        row.prop(scene, "frame_current", text="")
++        layout.separator_spacer()
++    row = layout.row(align=True)
++    for kind, text, icon in (('SOLID', "Shape", 'SHADING_SOLID'), ('MATERIAL', "Colours", 'SHADING_TEXTURE'),
++                             ('RENDERED', "Lights", 'SHADING_RENDERED')):
++        row.operator("mcos.look", text=text, icon=icon, depress=space.shading.type == kind).kind = kind
++    if context.scene.camera:
++        layout.operator("mcos.camera", text="", icon='CAMERA_DATA', depress=space.region_3d.view_perspective == 'CAMERA')
++    layout.operator("mcos.fit", text="", icon='FULLSCREEN_ENTER')
++
++
++def words():
++    """In the empty view: what to do, or what went wrong."""
++    if shown and not trouble:
++        return
++    import blf
++    region, scale = bpy.context.region, bpy.context.preferences.system.ui_scale
++    lines = [trouble] if trouble else ["Open a Blender file or a 3D model", "One finger turns it, two fingers move and zoom"]
++    y = region.height * (0.9 if shown else 0.55)
++    for i, line in enumerate(lines):
++        size = (20 if i == 0 and not trouble else 13) * scale
++        blf.size(0, size)
++        wide = blf.dimensions(0, line)[0]
++        if wide > region.width * 0.9:
++            size *= region.width * 0.9 / wide
++            blf.size(0, size)
++            wide = blf.dimensions(0, line)[0]
++        blf.color(0, 1, 1, 1, 0.9 if i == 0 else 0.6)
++        blf.position(0, (region.width - wide) / 2, y - i * 30 * scale, 0)
++        blf.draw(0, line)
++
++
++def redraw():
++    found = view()
++    if found:
++        found[1].tag_redraw()
++
++
++# ---- start -----------------------------------------------------------------------------------------------
++
++@persistent
++def loaded(*_):
++    # (also after reading the empty start file, which brings Blender's own settings back)
++    preferences()
++    if view():
++        plain_view()
++    no_editing_keys()
++
++
++def start():
++    no_menus()
++    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True, load_ui=False)
++    only_the_view()
++    loaded()
++    bpy.app.handlers.load_post.append(loaded)
++    bpy.types.SpaceView3D.draw_handler_add(words, (), 'WINDOW', 'POST_PIXEL')
++    if INBOX:
++        bpy.app.timers.register(inbox, first_interval=0.2, persistent=True)
++    redraw()
++
++
++classes = (MCOS_OT_open, MCOS_OT_look, MCOS_OT_fit, MCOS_OT_camera)
++
++
++def register():
++    if bpy.app.background or not (ANDROID or os.environ.get("MCOS_VIEWER")):
++        return
++    for c in classes:
++        bpy.utils.register_class(c)
++    bpy.app.timers.register(start, first_interval=0.1)
++
++
++def no_menus():
++    """Blender's own bars, with all its menus, make way for the viewer's. (A timer: bl_ui registers later.)"""
++    for old, new in (("VIEW3D_HT_header", MCOS_HT_bar), ("VIEW3D_HT_tool_header", MCOS_HT_tools), ("TOPBAR_HT_upper_bar", MCOS_HT_top)):
++        bpy.utils.unregister_class(getattr(bpy.types, old))
++        bpy.utils.register_class(new)
++    for panel in list(bpy.types.Panel.__subclasses__()):
++        if getattr(panel, "bl_space_type", "") == 'VIEW_3D' and getattr(panel, "bl_region_type", "") in {'UI', 'TOOLS'}:
++            if panel.is_registered:
++                bpy.utils.unregister_class(panel)
++
++
++def unregister():
++    pass
 diff --git a/source/blender/editors/io/io_ops.cc b/source/blender/editors/io/io_ops.cc
-index 33d5fb27..2d61faba 100644
+index 33d5fb2..2d61fab 100644
 --- a/source/blender/editors/io/io_ops.cc
 +++ b/source/blender/editors/io/io_ops.cc
 @@ -16,6 +16,9 @@
@@ -959,7 +1543,7 @@ index 33d5fb27..2d61faba 100644
  
  #ifdef WITH_IO_GREASE_PENCIL
 diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
-index 9219e763..4fe3a0c5 100644
+index 9219e76..4fe3a0c 100644
 --- a/source/blender/gpu/vulkan/vk_backend.cc
 +++ b/source/blender/gpu/vulkan/vk_backend.cc
 @@ -227,6 +227,25 @@ static Vector<StringRefNull> missing_capabilities_get(VkPhysicalDevice vk_physic
@@ -1023,7 +1607,7 @@ index 9219e763..4fe3a0c5 100644
     * extension present does not imply. Read back what was actually enabled. */
    extensions.separate_depth_stencil_layouts =
 diff --git a/source/blender/gpu/vulkan/vk_device.cc b/source/blender/gpu/vulkan/vk_device.cc
-index 3f026fcc..9e394efc 100644
+index 3f026fc..9e394ef 100644
 --- a/source/blender/gpu/vulkan/vk_device.cc
 +++ b/source/blender/gpu/vulkan/vk_device.cc
 @@ -180,10 +180,15 @@ void VKDevice::init(GHOST_IContext *ghost_context)
@@ -1057,7 +1641,7 @@ index 3f026fcc..9e394efc 100644
    vkGetPhysicalDeviceFeatures2(vk_physical_device_, &features);
    vk_physical_device_features_ = features.features;
 diff --git a/source/blender/io/usd/intern/usd_utils.cc b/source/blender/io/usd/intern/usd_utils.cc
-index bcd4638b..7c194d5d 100644
+index bcd4638..7c194d5 100644
 --- a/source/blender/io/usd/intern/usd_utils.cc
 +++ b/source/blender/io/usd/intern/usd_utils.cc
 @@ -4,6 +4,15 @@
@@ -1097,7 +1681,7 @@ index bcd4638b..7c194d5d 100644
 +
  }  // namespace blender::io::usd
 diff --git a/source/blender/io/usd/usd.hh b/source/blender/io/usd/usd.hh
-index d6f7f329..03619b8f 100644
+index d6f7f32..03619b8 100644
 --- a/source/blender/io/usd/usd.hh
 +++ b/source/blender/io/usd/usd.hh
 @@ -273,6 +273,14 @@ void USD_path_abs(char *path, const char *basepath, bool for_import);
@@ -1116,7 +1700,7 @@ index d6f7f329..03619b8f 100644
  
  }  // namespace blender
 diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
-index 74b2e4d4..58cecaff 100644
+index 74b2e4d..58cecaf 100644
 --- a/source/blender/windowmanager/intern/wm_init_exit.cc
 +++ b/source/blender/windowmanager/intern/wm_init_exit.cc
 @@ -11,6 +11,9 @@
@@ -1175,8 +1759,22 @@ index 74b2e4d4..58cecaff 100644
  }
  
  void WM_init_gpu_offscreen()
+diff --git a/source/blender/windowmanager/intern/wm_modifier_wheel.cc b/source/blender/windowmanager/intern/wm_modifier_wheel.cc
+index c8bf43c..044662a 100644
+--- a/source/blender/windowmanager/intern/wm_modifier_wheel.cc
++++ b/source/blender/windowmanager/intern/wm_modifier_wheel.cc
+@@ -158,9 +158,6 @@ void wm_modifier_wheel_init(wmWindow *win)
+ {
+   Wheel &wheel = win->runtime->modifier_wheel;
+   if (!wheel.initialized) {
+-#ifdef __ANDROID__
+-    wheel.enabled = true;
+-#endif
+     wheel.initialized = true;
+     win->runtime->physical_modifiers = win->runtime->eventstate->modifier;
+     copy_v2_v2_int(wheel.pointer_xy, win->runtime->eventstate->xy);
 diff --git a/source/creator/creator_signals.cc b/source/creator/creator_signals.cc
-index 0c3cb383..c3a13027 100644
+index 0c3cb38..c3a1302 100644
 --- a/source/creator/creator_signals.cc
 +++ b/source/creator/creator_signals.cc
 @@ -49,6 +49,14 @@
