@@ -31,6 +31,9 @@ busy() { # what Blender is doing, for when it takes too long
   sh_ debuggerd -b "$pid" > "screens/stacks-$i.txt"; grep -A14 -E 'sysTid=|^"' "screens/stacks-$i.txt" | cut -c1-200 | head -${1:-120}
 }
 finish() {
+  for f in screens/*.png; do # (as text in the log, for reading them where artifacts can't be downloaded)
+    ffmpeg -loglevel error -y -i "$f" -vf scale=400:-1 -q:v 4 small.jpg </dev/null && echo "PICTURE $(sh_ getprop ro.build.version.sdk)-$(basename "$f" .png) $(base64 -w0 small.jpg)"
+  done
   timeout 60 adb logcat -d -b main,system,crash,events > screens/logcat.txt
   # (everything Blender's process logged; then what Android says about a crash)
   p=$(sed -nE 's/.*ActivityManager: Start proc ([0-9]+):org.mcos.blender.*/\1/p' screens/logcat.txt | tail -1)
@@ -113,7 +116,9 @@ for name, r in steps.items():
 sys.exit(not all(r["ok"] for r in steps.values()))' || bad "not everything works in Blender ($1)"; }
 steps check.json
 sh_ "test -e $files/starting" && bad "Blender doesn't say that it started"
-size=$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size#*x} h=${size%x*}  # (it lies on its side)
+size=$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#*x}
+# (Blender's window ends where the bar with Android's own buttons starts)
+end=$(sh_ dumpsys window | grep -oE "type=navigationBars.*[fF]rame=\[[0-9]+,[0-9]+\]" | head -1 | grep -oE "[0-9]+\]$" | tr -d ']'); echo "the screen: $w x $h, Blender down to ${end:=$h}"
 of() { sh_ cat "$files/view.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 before=$(sh_ cat "$files/view.json"); echo "$before"
 sh_ input swipe $((w * 35 / 100)) $((h / 2)) $((w * 55 / 100)) $((h * 60 / 100)) 1500
@@ -133,7 +138,7 @@ shot 5-glb
 at=$(sh_ cat "$files/view.json" | python3 -c '
 import json, sys
 v = json.load(sys.stdin); w, h = map(int, sys.argv[1:]); x, y, _, tall = v["bar"]
-print(int((x + 2.5 * tall) * w / v["window"][0]), int(h - (y + tall / 2) * h / v["window"][1]))' "$w" "$h")
+print(int(x + 1.5 * tall), int(h - y - tall / 2))' "$w" "$end")
 sh_ input tap $at; sleep 8; shot 6-picker
 sh_ dumpsys activity activities | grep -qi "ResumedActivity.*documentsui" && echo "ok: Open shows the file picker" || bad "Open (at $at) doesn't show the file picker"
 sh_ input keyevent BACK; sleep 6

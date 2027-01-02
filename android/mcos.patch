@@ -1113,10 +1113,10 @@ index 0000000..e71709b
 +    pass
 diff --git a/scripts/startup/bl_mcos_viewer.py b/scripts/startup/bl_mcos_viewer.py
 new file mode 100644
-index 0000000..113e893
+index 0000000..49f8a02
 --- /dev/null
 +++ b/scripts/startup/bl_mcos_viewer.py
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,402 @@
 +# SPDX-FileCopyrightText: 2027 MCOS
 +#
 +# SPDX-License-Identifier: GPL-2.0-or-later
@@ -1436,9 +1436,10 @@ index 0000000..113e893
 +        row.prop(scene, "frame_current", text="")
 +        layout.separator_spacer()
 +    row = layout.row(align=True)
++    narrow = context.region.width < 480 * context.preferences.system.ui_scale  # (a phone held upright)
 +    for kind, text, icon in (('SOLID', "Shape", 'SHADING_SOLID'), ('MATERIAL', "Colours", 'SHADING_TEXTURE'),
 +                             ('RENDERED', "Lights", 'SHADING_RENDERED')):
-+        row.operator("mcos.look", text=text, icon=icon, depress=space.shading.type == kind).kind = kind
++        row.operator("mcos.look", text="" if narrow else text, icon=icon, depress=space.shading.type == kind).kind = kind
 +    if context.scene.camera:
 +        layout.operator("mcos.camera", text="", icon='CAMERA_DATA', depress=space.region_3d.view_perspective == 'CAMERA')
 +    layout.operator("mcos.fit", text="", icon='FULLSCREEN_ENTER')
