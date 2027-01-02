@@ -120,6 +120,19 @@ size=$(sh_ wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); w=${size%x*} h=${size#
 # (Blender's window ends where the bar with Android's own buttons starts)
 end=$(sh_ dumpsys window | grep -oE "type=navigationBars.*[fF]rame=\[[0-9]+,[0-9]+\]" | head -1 | grep -oE "[0-9]+\]$" | tr -d ']'); echo "the screen: $w x $h, Blender down to ${end:=$h}"
 of() { sh_ cat "$files/view.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+sees() { # NAME SECONDS WHAT: the red cube is in the middle of the screen
+  for _ in $(seq $(($2 / 5))); do
+    shot "$1"
+    ffmpeg -loglevel error -y -i "screens/$1.png" -vf "crop=iw*0.85:ih*0.5:0:ih*0.25,scale=100:100" -f rawvideo -pix_fmt rgb24 seen.rgb </dev/null
+    if python3 -c '
+d = open("seen.rgb", "rb").read()
+red = sum(r > 80 and r > 2 * g and r > 2 * b for r, g, b in zip(d[::3], d[1::3], d[2::3])); print(red, "of 10000 points are red")
+raise SystemExit(red < 200)'; then echo "ok: the model is there $3"; return; fi
+    sleep 5
+  done
+  bad "no model on the screen $3"; i=0 busy 60
+}
+sees 4-first 60 "once its file is open"
 before=$(sh_ cat "$files/view.json"); echo "$before"
 sh_ input swipe $((w * 35 / 100)) $((h / 2)) $((w * 55 / 100)) $((h * 60 / 100)) 1500
 sleep 6
@@ -128,20 +141,29 @@ python3 -c '
 import json, sys
 a, b = (json.loads(x)["turn"] for x in sys.argv[1:])
 sys.exit(max(abs(x - y) for x, y in zip(a, b)) < 0.01)' "$before" "$after" && echo "ok: one finger turns the view" || bad "one finger doesn't turn the view"
-shot 4-turned
+sees 5-turned 30 "after turning it"
 # Another app opens a file with it
 sh_ am start -a android.intent.action.VIEW -t model/gltf-binary -d file:///sdcard/Download/blender-check/test.glb -n "$id/org.blender.blender.StartActivity"
 for _ in $(seq 12); do sleep 5; [ "$(of shown)" = test.glb ] && break; done
 [ "$(of shown)" = test.glb ] && echo "ok: opens what another app gives it" || bad "a file from another app isn't shown ($(of shown), $(of trouble))"
-shot 5-glb
+sees 6-glb 60 "when another app opens it"
 # The Open button (the first one in the bar) brings Android's file picker, and back again
 at=$(sh_ cat "$files/view.json" | python3 -c '
 import json, sys
 v = json.load(sys.stdin); w, h = map(int, sys.argv[1:]); x, y, _, tall = v["bar"]
 print(int(x + 1.5 * tall), int(h - y - tall / 2))' "$w" "$end")
-sh_ input tap $at; sleep 8; shot 6-picker
+sh_ input tap $at; sleep 8; shot 7-picker
 sh_ dumpsys activity activities | grep -qi "ResumedActivity.*documentsui" && echo "ok: Open shows the file picker" || bad "Open (at $at) doesn't show the file picker"
 sh_ input keyevent BACK; sleep 6
-showing && [ "$(of shown)" = test.glb ] && echo "ok: and back to the model" || bad "the model is gone after the file picker"
-shot 7-back
+sees 8-back 60 "after closing the file picker"
+# Once more, and this time a file is chosen (the picker starts in the downloads)
+sh_ input tap $at; sleep 8; tap blender-check; sleep 4; shot 9-folder; tap test.blend
+for _ in $(seq 12); do sleep 5; [ "$(of shown)" = test.blend ] && break; done
+[ "$(of shown)" = test.blend ] && echo "ok: shows the chosen file" || bad "the chosen file isn't shown ($(of shown), $(of trouble))"
+sees 10-chosen 60 "once it was chosen"
+sh_ input keyevent HOME; sleep 5; sh_ am start -n "$id/org.blender.blender.StartActivity"; sleep 5
+sees 11-again 60 "after going home and back"
+sh_ touch "$files/lights"; sleep 5; shot 12-waiting
+for _ in $(seq 40); do [ "$(of look) $(of waiting)" = "LIGHTS False" ] && break; sleep 5; done
+sees 13-lights 120 "with its lights"
 exit $fail

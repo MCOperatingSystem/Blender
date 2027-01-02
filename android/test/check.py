@@ -81,7 +81,7 @@ def show(name, least):
     assert viewer.shown == name and len(meshes) >= least, (viewer.shown, meshes)
     areas = [a.type for w in bpy.context.window_manager.windows for a in w.screen.areas]
     assert areas == ['VIEW_3D'], areas
-    return [meshes, viewer.view()[3].shading.type]
+    return [meshes, viewer.looks()]
 
 
 def not_a_model():
@@ -123,10 +123,13 @@ def write(name, what):
 
 
 def watch():
+    if os.path.exists(FILES + "/lights"):  # (the test asks for the Lights look)
+        os.remove(FILES + "/lights")
+        viewer.look('LIGHTS')
     found = viewer.view()
     if found:
         window, area, _region, space = found
-        write("view.json", {"shown": viewer.shown, "trouble": viewer.trouble, "turn": list(space.region_3d.view_rotation),
+        write("view.json", {"shown": viewer.shown, "trouble": viewer.trouble, "look": viewer.looks(), "waiting": bool(viewer.waiting), "turn": list(space.region_3d.view_rotation),
                             "distance": space.region_3d.view_distance, "objects": len(bpy.context.scene.objects),
                             "playing": window.screen.is_animation_playing,
                             "window": [window.width, window.height],
