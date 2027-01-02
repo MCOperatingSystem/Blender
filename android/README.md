@@ -9,6 +9,7 @@ It is built here from source: the community port [simfeo/blender](https://github
 
 - `scripts/startup/bl_mcos_viewer.py`, the viewer: one 3D view and a bar with Open, play, how it's drawn and
   the camera. `MCOS_VIEWER=1 blender` shows it on a computer
+- the view stays between Android's own bars, so its bar at the bottom can be reached
 - `OpenActivity.java`: the Open button is Android's own file picker
 - its own app id, `org.mcos.blender`, so MCOS Updater can keep it up to date next to any other Blender
 - the first start unpacks Blender's files with a progress bar instead of a frozen screen
